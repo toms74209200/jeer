@@ -1,0 +1,2358 @@
+# Qualified names, this and keywords where a name is declared
+
+~
+< enum E { @A this }
+! 1:13: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< enum E { @A assert }
+! 1:13: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< enum E { @A enum }
+! 1:13: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< enum E { X, @A this }
+! 1:16: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< enum E { E, @A assert(1) { } }
+! 1:16: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< enum E { @A enum
+! 1:13: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< enum E { @A this #
+! 1:13: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< enum E { @A \u0061ssert }
+! 1:13: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< class A { Object o = new B() { enum E { @A enum } }; }
+! 1:44: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< class A { void f(@B(new C() { enum E { @D this } }) int a) { } }
+> class A {
+>   void f(
+>       @B(
+>               new C() {
+>                 enum E {
+>                   @D
+>                   this
+>                 }
+>               })
+>           int a) {}
+> }
+
+~
+< class A { void f(@B(new C() { enum E { @D this(1) { int this; }, F } }) int a) { } }
+> class A {
+>   void f(
+>       @B(
+>               new C() {
+>                 enum E {
+>                   @D
+>                   this(1) {
+>                     int this;
+>                   },
+>                   F
+>                 }
+>               })
+>           int a) {}
+> }
+
+~
+< class A { A(@B(new C() { enum E { F, @D this; void this() { } } }) A this) { } }
+> class A {
+>   A(
+>       @B(
+>               new C() {
+>                 enum E {
+>                   F,
+>                   @D
+>                   this;
+>
+>                   void this() {}
+>                 }
+>               })
+>           A this) {}
+> }
+
+~
+< class A { void f(int a, @B(new C() { enum E { @D this } }) int b) { } }
+! 1:50: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< enum E { @A _ }
+! 1:13: underscore not allowed here
+
+< enum E { @A int }
+! 1:12: <identifier> expected
+
+< enum E { @A }
+! 1:12: <identifier> expected
+
+< enum E { this }
+! 1:10: enum constant expected here
+
+< enum E { X, enum }
+! 1:13: enum constant expected here
+
+< enum E { @A var, yield, record, sealed, permits, when }
+> enum E {
+>   @A
+>   var,
+>   yield,
+>   record,
+>   sealed,
+>   permits,
+>   when
+> }
+
+~
+< class A { void f(@X((int a) -> 1) A... b.c) { } }
+> class A {
+>   void f(@X((int a) -> 1) A... b.c) {}
+> }
+
+~
+< class A { void f(@X((int a) -> 1) A... b.b) { } }
+> class A {
+>   void f(@X((int a) -> 1) A... b.b) {}
+> }
+
+~
+< class A { void f(@X((int a) -> 1) A[]... b.c) { } }
+> class A {
+>   void f(@X((int a) -> 1) A[]... b.c) {}
+> }
+
+~
+< class A { void f(@X((int a) -> 1) A @Y ... b.c) { } }
+> class A {
+>   void f(@X((int a) -> 1) A @Y ... b.c) {}
+> }
+
+~
+< class A { void f(int a, A... b.c) { } }
+! 1:25: expected token: 'b'; generated c instead
+
+~
+< class A { void f(@X((int a) -> 1) A... b.c, int d) { } }
+! 1:40: varargs parameter must be the last parameter
+
+~
+< class A { void f(int a, A... b.c, int d) { } }
+! 1:30: varargs parameter must be the last parameter
+
+< class A { void f(A... b.c) { } }
+! 1:26: varargs notation not allowed on receiver parameter
+
+~
+< record A(int a.b) { }
+! 1:1: expected token: 'int'; generated ) instead
+
+~
+< record A(int... a.b) { }
+! 1:1: expected token: 'int'; generated ) instead
+
+~
+< record A(int a.b, int c) { }
+! 1:19: did not generate token "int"
+
+~
+< record A(int... a.b, int c) { }
+! 1:17: varargs parameter must be the last parameter
+
+~
+< record A(int a.b, int... c, int d) { }
+! 1:26: varargs parameter must be the last parameter
+
+~
+< class A { Object o = (int a.b) -> 1; }
+! 1:22: expected token: 'int'; generated ) instead
+
+~
+< class A { Object o = (final int a.b) -> 1; }
+! 1:22: expected token: 'final'; generated ) instead
+
+~
+< class A { Object o = (A... b.c) -> 1; }
+! 1:22: expected token: 'A'; generated ) instead
+
+~
+< class A { Object o = (var[] a.b) -> 1; }
+! 1:22: expected token: 'var'; generated ) instead
+
+~
+< class A { Object o = (int a.b, int c) -> 1; }
+! 1:32: did not generate token "int"
+
+~
+< class A { Object o = (var a.b, int c) -> 1; }
+! 1:22: expected token: 'a'; generated c instead
+
+~
+< class A { Object o = (int a.b, int... c, int d) -> 1; }
+! 1:39: varargs parameter must be the last parameter
+
+~
+< class A { { o = (int a.b) -> 1; } }
+! 1:17: expected token: 'int'; generated ) instead
+
+~
+< class A { @X((B b.c) -> 1) void f(int a) { } }
+! 1:14: expected token: 'B'; generated ) instead
+
+~
+< class A { void f() { o = (int a.b) -> 1; } }
+! 1:27: did not generate token ")"
+
+~
+< class A { void f(int x) { o = (int a.b) -> 1; } }
+! 1:32: did not generate token "int"
+
+~
+< class A { void f(A this) { o = (B b.c) -> 1; } }
+! 1:33: did not generate token "A"
+
+~
+< class A { void f(@X((B b.c) -> 1) int a) { } }
+! 1:22: did not generate token "@"
+
+~
+< class A { void f() { record R(int a.b) { } } }
+! 1:31: did not generate token ")"
+
+~
+< class A { void f() { o = (B b.c) -> 1; o = (C d.e) -> 1; } }
+! 1:45: did not generate token ")"
+
+~
+< import x.B; class A { Object o = (B b.c) -> 1; }
+! 1:34: expected token: 'B'; generated ) instead
+
+~
+< import x.B; record A(B b.c) { }
+! 1:13: expected token: 'B'; generated ) instead
+
+~
+< import x.B; class A { void f() { o = (B b.c) -> 1; } }
+! 1:39: did not generate token ")"
+
+~
+< import x.B; class A { void f() { record R(B b.c) { } } }
+! 1:43: did not generate token ")"
+
+~
+< import x.C; class A { void f() { o = (B @C ... b.c) -> 1; } }
+! 1:39: did not generate token ")"
+
+~
+< import x.B; record A(int a) { A { o = (B b.c) -> 1; } }
+! 1:39: expected token: 'B'; generated ) instead
+
+~
+< import x.B; class A { void f() { o = (B b.c) -> 1; o = (C d.e) -> 1; } }
+! 1:57: did not generate token ")"
+
+~
+< class A { void f(int a, A b.b, int c) { } }
+! 1:32: did not generate token "."
+
+~
+< class A { void f(int a, A b.b.b, int c) { } }
+! 1:34: did not generate token "."
+
+~
+< class A { void f(int a, A b.b, A c.c) { } }
+! 1:32: did not generate token "."
+
+~
+< class A { A(int a, A b.b, int c) { } }
+! 1:27: did not generate token "."
+
+~
+< record A(int c, int a.a, int d) { }
+! 1:26: did not generate token "."
+
+< class A { void f(int a, A b.b) { } }
+! 1:25: expected token: '.'; generated ) instead
+
+< class A { void f(int a, A b.c, int d) { } }
+! 1:25: expected token: 'b'; generated c instead
+
+~
+< class A { D @X(1) [] <D>this() { } }
+! 1:25: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { int this() { } }
+! 1:15: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { <D> this() { } }
+! 1:15: illegal start of type
+
+< class A { { record R(static var b) { } } }
+! 1:22: record components cannot have modifiers
+
+< record A(A[] this.b) {  }
+! 1:14: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< record A(int b // c
+< .c, void b.c, A b.b [) {  }
+! 2:20: ',', ')', or '[' expected
+
+<"class A { record R(record assert [], A[] b /* c */ "
+! 1:20: 'record' is not allowed here
+
+< import x.b;
+< class A { record R(void... enum @X []) { } }
+! 2:28: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< record A(@M(b = 2) var... b._) {  }
+! 1:20: 'var' is not allowed here
+
+< class A { { try { } catch (@M(1) final int | void b.int [] []) { o = 1;
+! 1:53: <identifier> expected
+
+< class A { { try { } catch (@M(1) final void | A<B> | var _) { } catch (A<B> a.b.c) { } finally { } } }
+! 1:54: 'var' is not allowed here
+
+<"record A(var enum "
+! 1:10: 'var' is not allowed here
+
+< record A(A<B>... assert [, static int assert) {  }
+! 1:18: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+<"record A(@M void _.b, "
+! 1:18: underscore not allowed here
+
+<"record A(@M void enum "
+! 1:18: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { record R(A @X [] b., var b // c
+< .c @X []) { } }
+! 1:30: <identifier> expected
+
+~
+< class A { record R(A @X [] b /* c */ . c, record this.b) { } }
+! 1:43: 'record' is not allowed here
+
+< class A { record R(A[] _) { } }
+! 1:24: underscore not allowed here
+
+< class A { { try { } catch (@M(1) final record | A[] b._) { x(); } } }
+! 1:40: 'record' is not allowed here
+
+< class A { record R(A assert) { } }
+! 1:22: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { record R(A<B> _ [) { } }
+! 1:25: underscore not allowed here
+
+<"record A(@M a.D @X ... b. [], A @X "
+! 1:26: <identifier> expected
+
+~
+< record A(a.D b.b, static void _) {  }
+! 1:19: record components cannot have modifiers
+
+< import x.b;
+< class A { void f() { try { } catch (final var | A<B> b.c) { } cat
+! 2:43: 'var' is not allowed here
+
+< record A(@M A[] enum, var b._ []) {  }
+! 1:17: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { record R(var this.this) { } }
+! 1:20: 'var' is not allowed here
+
+<"class A { void f(int a) { try { } catch "
+! 1:40: reached end of file while parsing
+
+~
+< class A { { o = new A() { record R(@X(() -> { ; }) a.D b.c, A @X [] enum) { } }; } }
+! 1:69: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { record R(A[] b, record _.b) { } }
+! 1:27: 'record' is not allowed here
+
+< class A { record R(void b // c
+< .c @X) { } }
+! 2:3: ',', ')', or '[' expected
+
+< import x.b;
+< record A(@X(1) record b.c) {  }
+! 2:16: 'record' is not allowed here
+
+~
+< class A { record R(void b.c, a.@Y D _ []) { } }
+! 1:37: underscore not allowed here
+
+< record A(static void b.b [, a.@Y D b @X []) {  }
+! 1:10: record components cannot have modifiers
+
+<"class A { void f(A this) { record R(int @X ... _.b, "
+! 1:48: underscore not allowed here
+
+< class A { void f(A this) { try { } catch (@X(1) A[] | int | void this @X []) { o = () -> { x(); }; } } }
+! 1:66: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { record R(record this [], @M(1) final A b.) { } }
+! 1:20: 'record' is not allowed here
+
+< import x.b;
+< import x.D;
+< record A(void assert) { { x(); } }
+! 3:15: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< record A(@M A<B> assert, final record a.b.c.d, A[] b) {  }
+! 1:18: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< record A(A @X [] assert, var a.b.c @X, A @X [] b.c [) {  }
+! 1:18: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< import x.b;
+< class A { record R(A[] b.c, var b.@X c [) { } }
+! 2:29: 'var' is not allowed here
+
+< import x.b;
+< import x.D;
+<"class A { void f(A this) { o = (A<B> b [, void b /* c */ . c) -> { record R(A assert "
+! 3:41: illegal start of expression
+
+< import x.b;
+<"record A(record... assert [1], @M A this.this) { "
+! 2:10: 'record' is not allowed here
+
+< class A { void f() { record R(int assert [, @X(1) A[] _) { } } }
+! 1:35: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { void f(@X(1) int a) { o = (static record b.) -> 1; } }
+! 1:38: illegal start of expression
+
+< record A(A @
+! 1:13: reached end of file while parsing
+
+< class A { Obj
+! 1:14: reached end of file while parsing
+
+< class A { { x
+! 1:13: not a statement
+
+< import x.b;
+< class A { record R(void _ @X, @M(b = 2) var b.@X c) { } }
+! 2:25: underscore not allowed here
+
+< class A { { x()
+! 1:16: reached end of file while parsing
+
+~
+< import x.b;
+< import x.D;
+< class A { Object o = (A[] b /* c */ . c) -> { try { } catch (a.@Y D | var | a.@Y D b) { o = 1; } }; }
+! 3:71: 'var' is not allowed here
+
+~
+< import x.b;
+< import x.D;
+< class A { void f(A this) { record R(A[] a.b.c.d, @M(b = 2) A<B>... b.int [, final A<B> b.int) { } } }
+! 3:70: <identifier> expected
+
+< record A(void b
+! 1:16: reached end of file while parsing
+
+< import x.b;
+< import x.D;
+< record A(@M var assert, A b /* c */ . c [1]) {  }
+! 3:13: 'var' is not allowed here
+
+<"class A { record "
+! 1:11: reached end of file while parsing
+
+~
+< import x.b;
+< class A { record R(A<B> b /* c */ . c, @M record b. [1]) { } }
+! 2:43: 'record' is not allowed here
+
+< import x.b;
+< import x.D;
+< record A(@X(1) A<B> enum, A<B> b /* c */ . c) {  }
+! 3:21: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { { x(); }
+! 1:19: reached end of file while parsing
+
+~
+< import x.b;
+< import x.D;
+< class A { record R(int a.b.c.d, @M int assert) { } }
+! 3:40: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< import x.b;
+< record
+! 2:1: reached end of file while parsing
+
+~
+< class A { void f() { record R(@M a.@Y D b // c
+< .c, int b [, final A b) { } } }
+! 2:11: legacy array notation not allowed on record components
+
+<"class A { { o = 1; "
+! 1:19: reached end of file while parsing
+
+<"record A(@M a.@Y D "
+! 1:19: reached end of file while parsing
+
+<"record A(void b) { "
+! 1:19: reached end of file while parsing
+
+~
+< class A { void f() { try { } catch (@A final a[ ] /* c */ . // d
+< a.a<B>. /** e */ @Someotherlongishtypename("xx") Averyveryverylongnameindeed e) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         @A
+>         final a[] /* c */
+>                     . // d
+>                     a
+>                     .a<
+>                 B>.
+>             /** e */
+>             @Someotherlongishtypename("xx") Averyveryverylongnameindeed
+>             e) {
+>     }
+>   }
+> }
+
+< class A { class C { C(y A . this, /** e */ int // d
+< [] averylongparametername) { } } }
+> class A {
+>   class C {
+>     C(
+>         y A.this,
+>         /** e */
+>         int // d
+>             []
+>             averylongparametername) {}
+>   }
+> }
+
+< record R( a<B>[].B q) { }
+! 1:17: <identifier> expected
+
+< record R(final B[][ ] p) { }
+! 1:10: record components cannot have modifiers
+
+< record R(final int[] p
+< ) { }
+! 1:10: record components cannot have modifiers
+
+~
+< class A { void f() { try { } catch (int /** e */ .
+< y<? extends @X(new B() { int d; }) C>.Averyveryverylongnameindeed<? extends @y({1, 2}) @B C>.Averyveryverylongnameindeed @Foo /** e */  [] e) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         int
+>                                 /** e */
+>                                 .y<
+>                             ? extends
+>                                 @X(
+>                                     new B() {
+>                                       int d;
+>                                     })
+>                                 C>
+>                         .Averyveryverylongnameindeed<
+>                     ? extends @y({1, 2}) @B C>
+>                 .Averyveryverylongnameindeed @Foo
+>                 /** e */
+>                 []
+>             e) {
+>     }
+>   }
+> }
+
+< record R(@X(new B() { int d; }) a p
+< ) { }
+! 1:28: ';' expected
+
+< class A { void f(a /** e */ .B.B
+<
+<  p // d
+< ) { } }
+> class A {
+>   void f(
+>       a
+>               /** e */
+>               .B.B
+>           p // d
+>       ) {}
+> }
+
+< class A { Object o = (x<B, int[]> @Someotherlongishtypename(@Foo("")) [].@a("xxxxxxxxxxxxxxxxx") y<Someotherlongishtypename, int[]>[ ] ... p) -> 1; }
+! 1:73: ',', ')', or '[' expected
+
+< class A { Object o = (
+< int[][][ ] /* c */  ... p) -> 1; }
+> class A {
+>   Object o = (int[][][] /* c */... p) -> 1;
+> }
+
+< class A { Object o = (final @y("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") int @y("xxxxxxxxxxxxx") [] // d
+<  ... // d
+<  p /** e */ ) -> 1; }
+> class A {
+>   Object o =
+>       (final @y("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") int @y("xxxxxxxxxxxxx")
+>                   [] // d
+>                   ... // d
+>               p
+>           /** e */
+>           ) -> 1;
+> }
+
+< class A { boolean b = o instanceof R(B<B>[] /** e */ .B e); }
+! 1:44: <identifier> expected
+
+< class A { void f(y<a, int[]>[][].@Foo B.Foo<B>[ ] this) { } }
+! 1:33: <identifier> expected
+
+< class A { A(final @B B<B>[ ]. /* c */ y
+< [ ]
+<
+<  @a [] p // d
+< ) { } }
+! 1:29: <identifier> expected
+
+< record R( /** e */ final B /* c */ [ ] averylongparametername
+< ) { }
+! 1:20: record components cannot have modifiers
+
+< class A { A(@A final int.x // d
+< [] q [] /** e */ , int q // d
+< ) { } }
+> class A {
+>   A(
+>       @A
+>           final int.x // d
+>               []
+>               q[]
+>               /** e */
+>               ,
+>       int q // d
+>       ) {}
+> }
+
+< class A { void f() { try { } catch (a<y, int[]>[ ][ ]
+< .Foo e) { } } }
+! 1:54: <identifier> expected
+
+< record R(@B(@B({1, 2}) @y) int.Foo<B>[ ][] [] averylongparametername
+< ) { }
+! 1:23: ')' expected
+
+< class A { Object o = (Someotherlongishtypename<B>[ ].y[] /* c */  q) -> 1; }
+! 1:53: ',', ')', or '[' expected
+
+< class A { void f( a<? extends @y({1, 2}) @B C> /** e */ []. /** e */ B[] q[] []) { } }
+! 1:59: <identifier> expected
+
+~
+< class A { void f() { try { } catch (int.a
+<
+<  @X(new B() { int d; }) // d
+<  [] e) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         int.a
+>                 @X(
+>                     new B() {
+>                       int d;
+>                     }) // d
+>                 []
+>             e) {
+>     }
+>   }
+> }
+
+< class A { void f(@a Someotherlongishtypename[] @X(new B() { int d; }) ... /** e */  p ) { } }
+> class A {
+>   void f(
+>       @a
+>           Someotherlongishtypename[]
+>                   @X(
+>                       new B() {
+>                         int d;
+>                       })
+>                   ...
+>               /** e */
+>               p) {}
+> }
+
+< record R( /** e */ @A final int averylongparametername,int[][] /* c */  @a("xxxxxxxxxxxxx") []  q) { }
+! 1:20: record components cannot have modifiers
+
+< record R( /** e */ final @Foo(@y) x<B>[ ] // d
+< .B<B>.a<Foo, int[]> .y<Foo, int[]>
+<
+< [ ] /* c */  p) { }
+! 1:20: record components cannot have modifiers
+
+< class A { Object o = (Someotherlongishtypename<Foo, int[]>[] /* c */ .B<y, int[]>. /* c */ y[] q[]) -> 1; }
+! 1:61: ',', ')', or '[' expected
+
+< class A { Object o = (@Averyveryverylongnameindeed({1, 2}) @y Foo<B>[]. // d
+< a.x<? extends @Foo C> p) -> 1; }
+! 1:71: <identifier> expected
+
+< class A { void f(final Someotherlongishtypename<B>[] /* c */ .@x("xxxxxxxxxxxxxxxxxxxxxxxxxxxx") B this) { } }
+! 1:53: <identifier> expected
+
+< record R( /** e */ @Foo({1, 2}) @x int.x.@X(new B() { int d; }) Foo<B> q,@A final int[ ] ... p) { R { f(); } }
+! 1:74: record components cannot have modifiers
+
+< class A { Object o = (Averyveryverylongnameindeed<B>[ ]
+<
+< [] // d
+< . /* c */ @X(new B() { int d; }) B  p
+< [][]) -> 1; }
+! 3:3: ',', ')', or '[' expected
+
+< record R(B<B>.@y Averyveryverylongnameindeed[][]
+<  q /** e */ [],@X(new B() { int d; }) x[] /* c */ [][ ] ... p
+< ) { }
+! 2:13: legacy array notation not allowed on record components
+
+~
+< class A { void f() { try { } catch (int // d
+< .x /* c */ .Averyveryverylongnameindeed<Averyveryverylongnameindeed, int[]> e) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         int // d
+>                     .x /* c */.Averyveryverylongnameindeed<
+>                 Averyveryverylongnameindeed, int[]>
+>             e) {
+>     }
+>   }
+> }
+
+< record R(int.Averyveryverylongnameindeed /* c */ .@x("xxxxxxxxxx") Averyveryverylongnameindeed<B>[] /** e */  ... p) { R { f(); } }
+> record R(
+>     int.Averyveryverylongnameindeed /* c */.@x("xxxxxxxxxx") Averyveryverylongnameindeed<B>[]
+>             /** e */
+>             ...
+>         p) {
+>   R {
+>     f();
+>   }
+> }
+
+< record R(Foo[ ] // d
+<  p,final int @Averyveryverylongnameindeed [] // d
+<  @X(new B() { int d; }) [][] // d
+<  p /* c */ ) { R { f(); } }
+! 2:4: record components cannot have modifiers
+
+< class A { boolean b = o instanceof R(Averyveryverylongnameindeed<B>[] // d
+< .a<? extends @Foo C> /** e */ .Someotherlongishtypename<B> e); }
+! 1:70: <identifier> expected
+
+< class A { Object o = (
+<
+< x /* c */  @x("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") [].Someotherlongishtypename.x<B> q[ ]) -> 1; }
+! 3:110: ')' expected
+
+< record R( // d
+< final int.@y a /* c */ [] p /* c */ [ ] /* c */ [ ], @A final int @Foo("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") ... p) { }
+! 2:1: record components cannot have modifiers
+
+< class A { Object o = (int.Averyveryverylongnameindeed<? extends @Averyveryverylongnameindeed C>.
+<
+< @B B<x, int[]> averylongparametername[] @a []) -> 1; }
+! 3:15: ')' expected
+
+< record R(int
+< . /** e */ @X(new B() { int d; }) B.x.Foo p, final @X(new B() { int d; }) B<B>[].B[ ] @X(new B() { int d; })
+<  [] [] /** e */  averylongparametername
+< ) { }
+! 2:46: record components cannot have modifiers
+
+< class A { Object o = (Averyveryverylongnameindeed<B>[] /** e */ .y<x, int[]>[ ] [] q  @a [],final @Averyveryverylongnameindeed(@Someotherlongishtypename) a[ ].Foo ... p) -> 1; }
+! 1:55: ',', ')', or '[' expected
+
+~
+< class A { void f() { try { } catch (B
+< [ ].Someotherlongishtypename<B> // d
+< .Foo<? extends @y(@Foo("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")) C> /** e */  @a [] e) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         B[].Someotherlongishtypename<B> // d
+>                     .Foo<
+>                 ? extends @y(@Foo("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")) C>
+>                 /** e */
+>                 @a []
+>             e) {
+>     }
+>   }
+> }
+
+< record R( /** e */ final int.Someotherlongishtypename.
+<
+< x<? extends @Averyveryverylongnameindeed C>
+<  @y(@Someotherlongishtypename({1, 2}) @y)  [] averylongparametername) { R { f(); } }
+! 1:20: record components cannot have modifiers
+
+< record R( // d
+< y[].Foo.Averyveryverylongnameindeed<B>.x[] q /** e */ ,final y[].Averyveryverylongnameindeed averylongparametername /** e */ ,@A final B[] p @y [] /** e */ [ ]) { R { f(); } }
+! 2:56: record components cannot have modifiers
+
+< record R(int[][] p, // d
+< int
+<  @y("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") [][ ] [ ] q /* c */ [] /* c */ [ ], // d
+< final @X(new B() { int d; }) Someotherlongishtypename<B>.a[][]  q) { }
+! 3:82: legacy array notation not allowed on record components
+
+< record R( // d
+< final @y a @Someotherlongishtypename(@x) [].@X(new B() { int d; }) y  @a("xxxxxxxxxxxxxxxxxxxxxxxxx") // d
+<  [] /** e */  @B({1, 2}) @x [] averylongparametername,Foo [] . /* c */ @y y<B> q) { R { f(); } }
+! 2:1: record components cannot have modifiers
+
+~
+< import x.B;
+< record A(void ... yield.b, final record a.<b>c) {  }
+! 2:19: varargs parameter must be the last parameter
+
+~
+< record A(@X(1) A @X [] a.record, A @X [] .
+! 1:43: reached end of file while parsing
+
+~
+< void f(A this) { record R(var... this, @X var b) { } }
+! 1:34: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< import x.b;
+< Object o = (yield ,, enum b[],, int[]... b) -> a.b;
+! 2:22: modifier enum not allowed here
+
+~
+< void f() { o = () -> { record R(@X(1) var , static var a..b) { } }; }
+! 1:45: record components cannot have modifiers
+
+~
+< void f(int a, A b.c) { try { } catch (final @X record | yield | int record.a) { try { } catch (/** @deprecated */ var[] a.b) { record R(int b,final @X int[]... a.this.this) { } } } }
+! 1:143: record components cannot have modifiers
+
+< import x.b;
+< record R(var var.a) { }
+! 2:10: 'var' is not allowed here
+
+< Object o = (enum this, final a.B b) -> a.b;
+! 1:13: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< <T> @X((record ... a.var) -> { }) void f() { }
+! 1:9: 'record' is not allowed here
+
+< class A { record R(@X void b, yield this) { } }
+! 1:31: 'yield' is not allowed here
+
+~
+< <T> @X((final var this , var... b) -> { }) void f() { }
+! 1:19: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< import x.b;
+< record A(final yield[]... b, A record.a) {  }
+! 2:10: record components cannot have modifiers
+
+~
+< import x.b;
+< record A(enum ... this, @X A a..b) { { x(); } }
+! record components cannot have modifiers (...)
+
+~
+< <T> @X((@X(1) A @X ... _, final A ... ) -> a.b) void f() { }
+! 1:24: varargs parameter must be the last parameter
+
+~
+< import x.a;
+< <T> @X((int b, int a.assert) -> a.b) void f() { }
+! 2:22: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { void f(A this) { o = () -> { o = () -> { try { } catch (A.@X B | enum | A<?>[] a.this) { ; } }; }; } }
+! 1:76: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< import x.a;
+< import x.B;
+< <T> @X((@X(1) yield @X ... b @X [] , A.@X B b @X [] , @X(1) void var.a) -> a.b) void f() { }
+! 3:28: varargs parameter must be the last parameter
+
+< import x.B;
+< record A(@X(x instanceof A(int a, var b)) yield _) {  }
+! 2:43: 'yield' is not allowed here
+
+< record A(int _)
+! 1:14: underscore not allowed here
+
+< { o = x -> 1; }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< import x.B;
+< class
+! 2:6: reached end of file while parsing
+
+< record A(var ) {  }
+! 1:10: 'var' is not allowed here
+
+< <T> @X(a) void f() { }
+! 1:8: expected token: 'void'; generated @ instead
+
+< record A(static A a..b
+! 1:10: record components cannot have modifiers
+
+< import x.a;
+< <T> @X((fin
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< <T> @X(b.c) void f() { }
+! 1:8: expected token: 'void'; generated @ instead
+
+< <T> @X(f()) void f() { }
+! 1:8: expected token: 'void'; generated @ instead
+
+< Object o = (int a.this,i
+! 1:19: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< record A(A b, A[] ) {  }
+! 1:18: <identifier> expected
+
+< record A(void this) {  }
+! 1:15: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< import x.b;
+< class A { void f(@X((A b, A a.record) -> { o = a; }) yield a.b, A d.e) {  } }
+! 2:54: 'yield' is not allowed here
+
+< class A { record R(static
+! 1:20: record components cannot have modifiers
+
+~
+< import x.a;
+< import x.b;
+< import x.B;
+<"void f(@X(() -> { try { } catch (/** @deprecated */ record | A | enum b) { record R(A ... , A a.b, final final A... b) "
+! 4:66: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { void f(A this) { try { } catch (A yield.b) { record R(a.B this, a.B a.) { } } } }
+! 1:69: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< record A(final var _) {  }
+! 1:10: record components cannot have modifiers
+
+~
+< import x.a;
+< <T> @X(() -> { o = () -> { try { } catch (final yield .a) { ; } }; }) void f() { }
+! 2:57: <identifier> expected
+
+< record A(final final var b,
+! 1:16: repeated modifier
+
+< record A(A , A ... b[]) {  }
+! 1:11: <identifier> expected
+
+~
+< <T> @X((@X((enum @X ... , /** @deprecated */ yield b, var b) -> { }) var this) -> { }) void f() { }
+! 1:13: modifier enum not allowed here
+
+~
+< import x.a;
+< import x.b;
+< import x.B;
+< <T> @X((/** @deprecated */ yield b, enum b) -> a.b) void f() { }
+! 4:37: modifier enum not allowed here
+
+< <T> @X(() -> {  }) void f() { }
+! 1:14: expected token: 'void'; generated @ instead
+
+~
+< import x.a;
+< import x.b;
+< import x.B;
+< record A(void a.var, A.@X B b[]) { void f(int a, A b.c) { x(); } }
+! 4:30: legacy array notation not allowed on record components
+
+~
+< import x.B;
+< Object o = (final @X yield... b , enum b , final final void this) -> { for (A a : c) { } };
+! 2:31: varargs parameter must be the last parameter
+
+< record A(int b, int a<b>.c) {  }
+! 1:22: ',', ')', or '[' expected
+
+< record R(@X yield b, var[] ) { }
+! 1:13: 'yield' is not allowed here
+
+< import x.B;
+< void f(@X(f()) record
+! 2:16: reached end of file while parsing
+
+< class A { record R(int this) { } }
+! 1:24: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { { o = (var b, final fina
+! 1:35: reached end of file while parsing
+
+< class A { record R(@X int _,, stati
+! 1:27: underscore not allowed here
+
+< record A(int , final @X int b) {  }
+! 1:13: <identifier> expected
+
+< record A(yield b[], var[] a.b) {  }
+! 1:10: 'yield' is not allowed here
+
+< record R(A @X [] b, A ... this) { }
+! 1:27: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< <T> @X((enum b) -> { }) void f() { }
+! 1:9: modifier enum not allowed here
+
+< import x.a;
+< { record R(var b, static
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< import x.a;
+< { try { } catch (@X A th
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< import x.b;
+< record A(a.B a.b.c, @X A
+! 2:25: reached end of file while parsing
+
+< import x.b;
+<"record A(var _, @X(b.c) "
+! 2:10: 'var' is not allowed here
+
+< record A(record , A[][]... a.b) {  }
+! 1:10: 'record' is not allowed here
+
+~
+< record A(/** @deprecated */ a.B b, @X
+! record components cannot have modifiers (...)
+
+< record A(void _, void ... var.a) {  }
+! 1:15: underscore not allowed here
+
+< super #
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @interface A { if # #
+! 1:19: illegal character: '#'
+
+< final static assert < T > a ;
+! 1:14: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< interface A { @B void yield  }
+! 1:30: '(' expected
+
+< @B void {
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< interface A { @B() public <T> if if
+! 1:31: illegal start of type
+
+< enum A { X ; public this < T > a ; }
+! 1:21: illegal start of type
+
+< class A { final static super [ ] a ; }
+! 1:24: illegal start of type
+
+< true < T > ;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @B true ( ) #
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< int yield { }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { int z ; @B void when [ = y ; }
+! 1:32: '(' expected
+
+< class A { @B _ _
+! 1:14: underscore not allowed here
+
+< enum A { X { @B() public <T> void permits  }
+! 1:44: '(' expected
+
+< int when . this ;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< public int void =
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< @B void if < T > ;
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< final static "s" #
+! 1:14: class, interface, annotation type, enum, record, method or field expected
+
+< @interface A { @B() public <T> int [ ] permits <
+! 1:48: '(' expected
+
+< @B void class = 1 ;
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< public @B int int =
+! 1:11: class, interface, annotation type, enum, record, method or field expected
+
+< public @B int if { }
+! 1:11: class, interface, annotation type, enum, record, method or field expected
+
+< final static permits #
+! 1:22: illegal character: '#'
+
+< class A { @B A . true a
+! 1:17: <identifier> expected
+
+< class A { void super # }
+! 1:15: <identifier> expected
+
+< enum A { X ; @B void int
+! 1:21: <identifier> expected
+
+< interface A { @B yield <
+! 1:25: reached end of file while parsing
+
+< class A { <T> super a = 1
+! 1:15: illegal start of type
+
+< @interface A { if [ ] a ; }
+! 1:18: '(' expected
+
+< class A { @B int [ ] true =
+! 1:21: <identifier> expected
+
+< class A { this this ( ) { }
+! 1:11: illegal start of type
+
+< class A { void void = 1 ; #
+! 1:15: <identifier> expected
+
+< enum A { X ; int [ ] when  }
+! 1:26: ';' expected
+
+< final static int class = 1 #
+! 1:14: class, interface, annotation type, enum, record, method or field expected
+
+< @B int true ( int a ) throws #
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< interface A { <T> int [ ] void
+! 1:26: <identifier> expected
+
+< @interface A { public int { } }
+! 1:26: <identifier> expected
+
+< enum A { X ; int [ ] non-sealed
+! 1:25: ';' expected
+
+< @interface A { public when ( # }
+! 1:27: <identifier> expected
+
+< enum A { X ; public int super = #
+! 1:24: <identifier> expected
+
+< enum A { X { public void true ( )
+! 1:25: <identifier> expected
+
+< interface A { @B <T> when = 1 ; }
+! 1:26: <identifier> expected
+
+< interface A { public assert { } }
+! 1:29: illegal start of expression
+
+< enum A { X ; <T> @B int a , if ) }
+! 1:27: '(' expected
+
+< enum A { X { <T> void record ; } }
+! 1:30: '(' expected
+
+< enum A { X { @B record < T > ; } }
+! 1:29: <identifier> expected
+
+~
+< final static int a = 1 , "s" ( ) #
+! 1:25: <identifier> expected
+
+< interface A { @B class ( ) default
+! 1:23: <identifier> expected
+
+< class A { final static int [ ] if (
+! 1:31: <identifier> expected
+
+< class A { int a [ ] , class [ ] ; }
+! 1:22: <identifier> expected
+
+< class A { int z ; @B A @B [ ] _ { }
+! 1:31: underscore not allowed here
+
+< class A { int z ; @B true a = 1 ; }
+! 1:22: illegal start of type
+
+< enum A { X { <T> true true ( ) { } #
+! 1:18: illegal start of type
+
+< @interface A { <T> @B int [ ] yield .
+! 1:37: '(' expected
+
+< record A ( int a ) { A @B [ ] var ; }
+! 1:31: field declaration must be static (...)
+
+< record A ( int a ) { if throws E { } }
+! 1:24: '(' expected
+
+< class A { int z ; public int var < T > ;
+! 1:33: ';' expected
+
+< interface A { @B() public <T> if < T > ;
+! 1:31: illegal start of type
+
+< @interface A { @B() public <T> true . this
+! 1:32: illegal start of type
+
+< class A { int z ; <T> @B A when . when ; }
+! 1:33: '(' expected
+
+~
+< void f ( @X ( new B ( ) { enum super { @Y super } } ) int c ) {
+! 1:49: not a statement
+
+~
+< void f ( @X ( new B ( ) { class int { int ( ) { } } } ) int c ) { }
+! 1:39: not a statement
+
+~
+< void f ( @X ( new B ( ) { enum this { @Y this } }
+! 1:50: reached end of file while parsing
+
+< class A { void f ( @X ( new B ( ) { class _
+! 1:43: underscore not allowed here
+
+< void f ( @X ( new B ( ) { enum E { @Y var }
+! 1:44: reached end of file while parsing
+
+< record R ( @X ( new B ( ) { enum _ { @Y _ } #
+! 1:34: underscore not allowed here
+
+< record R ( @X ( new B ( ) { class this { this (
+! 1:35: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< interface A { void f ( @X ( new B ( ) { enum when
+! 1:50: reached end of file while parsing
+
+< class A { Object o = ( @X ( new B ( ) { enum super
+! 1:45: <identifier> expected
+
+< class A { void f ( A @X ( new B ( ) { class assert
+! 1:45: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { Object o = ( @X ( new B ( ) { enum enum {
+! 1:46: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { void f ( A @X ( new B ( ) { enum assert { @Y
+! 1:44: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< void f ( @X ( new B ( ) { enum E { D , @Y super ( 1 ) { int super ; } ; void super ( ) { } } } ) int #
+! 1:57: not a statement
+
+< class A { A ( @X ( new B ( ) { int ( ) { } } ) A this )
+! 1:35: <identifier> expected
+
+< class A { void f ( A @X ( new B ( ) { class var { var #
+! 1:45: 'var' not allowed here (...)
+
+< class A { void f ( @X ( new B ( ) { enum int { @Y int } #
+! 1:41: <identifier> expected
+
+~
+< class A { void f ( @X ( new B ( ) { enum E { @Y enum . b #
+! 1:49: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< class A { void f ( A @X ( new B ( ) { enum E { D , @Y enum #
+! 1:55: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< class A { void f ( int d , @X ( new B ( ) { enum E { @Y assert . #
+! 1:57: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< void f ( @X ( new B ( ) { enum E { @Y < T > enum } } ) int c ) { }
+! 1:45: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< class A { void f ( @X ( new B ( ) { enum E { @Y @Z assert { } , } #
+! 1:52: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { void f ( A @X ( new B ( ) { enum record { @Y record } } )
+! 1:44: 'record' not allowed here (...)
+
+~
+< void f ( @X ( new B ( ) { enum E { @Y @Z enum { } , } } ) int c ) #
+! 1:42: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< interface A { void f ( @X ( new B ( ) { enum E { D , @Y this ( 1 ) { #
+! 1:70: illegal character: '#'
+
+< record R ( @X ( new B ( ) { class super { super ( ) { } } } ) int c ) {
+! 1:34: <identifier> expected
+
+< class A { Object o = ( @X ( new B ( ) { @interface I { int x ( ) default #
+! 1:74: illegal character: '#'
+
+~
+< class A { A ( @X ( new B ( ) { enum E { @Y enum , enum } } ) A this ) { } }
+! 1:44: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< void f ( @X ( new B ( ) { _ (
+! 1:27: underscore not allowed here
+
+< void f ( @X ( new B ( ) { enum
+! 1:31: reached end of file while parsing
+
+~
+< void f ( @X ( new B ( ) { enum E { D , @Y enum ( 1 ) { int enum ; } ; void enum ( ) { } } } ) int c )
+! 1:43: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< record R ( @X ( new B ( ) { class
+! 1:34: reached end of file while parsing
+
+< void f ( @X ( new B ( ) { yield a
+! 1:27: 'yield' is not allowed here
+
+< void f ( @X ( new B ( ) { record (
+! 1:35: reached end of file while parsing
+
+< record R ( @X ( new B ( ) { void when
+! 1:38: reached end of file while parsing
+
+< class A { A ( @X ( new B ( ) { int var
+! 1:39: reached end of file while parsing
+
+< void f ( @X ( new B ( ) { int this = 1
+! 1:39: reached end of file while parsing
+
+< class A { A ( @X ( new B ( ) { void this
+! 1:41: reached end of file while parsing
+
+< class A { A ( @X ( new B ( ) { enum yield
+! 1:37: reached end of file while parsing
+
+< void f ( @X ( new B ( ) { void assert ( )
+! 1:32: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { A ( @X ( new B ( ) { @Y A this [
+! 1:43: reached end of file while parsing
+
+< record R ( @X ( new B ( ) { enum this { @Y
+! 1:34: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< record R ( @X ( new B ( ) { int assert ; #
+! 1:33: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< record R ( @X ( new B ( ) { void int ( ) #
+! 1:33: <identifier> expected
+
+< class A { A ( @X ( new B ( ) { @Y A int [ #
+! 1:36: <identifier> expected
+
+< interface A { void f ( @X ( new B ( ) { _ #
+! 1:41: underscore not allowed here
+
+< record R ( @X ( new B ( ) { enum E { @Y _ #
+! 1:41: underscore not allowed here
+
+< record R ( @X ( new B ( ) { int a ; } ) int
+! 1:44: reached end of file while parsing
+
+< record R ( @X ( new B ( ) { void enum ( ) {
+! 1:34: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< void f ( @X ( new B ( ) { @Y A assert [ ] #
+! 1:32: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< void f ( @X ( new B ( ) { enum E { @Y @Z var
+! 1:45: reached end of file while parsing
+
+< interface A { void f ( @X ( new B ( ) { int _
+! 1:45: underscore not allowed here
+
+< record R ( @X ( new B ( ) { @Y A this [ ] ; }
+! 1:34: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< void f ( @X ( new B ( ) { class _ { _ ( ) { }
+! 1:33: underscore not allowed here
+
+< void f ( @X ( new B ( ) { record R ( int this
+! 1:42: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { A ( @X ( new B ( ) { int _ = 1 , _ ;
+! 1:36: underscore not allowed here
+
+< class A { void f ( A @X ( new B ( ) { this ( #
+! 1:39: illegal start of type
+
+< record R ( @X ( new B ( ) { @Y A super [ ] ; }
+! 1:33: <identifier> expected
+
+< class A { Object o = ( @X ( new B ( ) { super a
+! 1:41: illegal start of type
+
+< class A { void f ( @X ( new B ( ) { int yield ;
+! 1:48: reached end of file while parsing
+
+< class A { void f ( A @X ( new B ( ) { int int #
+! 1:42: <identifier> expected
+
+~
+< record A(A[] \u0062.c // c
+< , a.D<E>...  b ) { }
+! 2:3: did not generate token "A"
+
+< record A(@M int b.super) { }
+! 1:19: <identifier> expected
+
+~
+< A(@M a.@Y D... // c
+<  b.) {  }
+! 2:4: varargs notation not allowed on receiver parameter
+
+~
+< class A { @M void f(@X((int
+<  var.b) -> 1) A b.enum, int[] []
+<" b.1, B "
+! 2:19: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< import x.b;
+< class A { void b.1 = y; }
+! 2:17: '(' expected
+
+~
+< public static B f(int[] [] b.super, Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa a
+! 1:30: wrong receiver parameter name
+
+< import x.b;
+< record A(@M A @X [] b.super, var b) { }
+! 2:23: <identifier> expected
+
+< class A { public static B f(int b
+< ) { for (var record
+! 2:20: reached end of file while parsing
+
+~
+< void g() { o = (var b) -> { try (A this.this = y) { } }; }
+! 1:41: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< import x.b;
+< import x.B;
+< @M((final @N A[]... b\u002ec) -> { }) vo
+! 3:39: reached end of file while parsing
+
+< record A(A \
+! 1:12: illegal character: '\'
+
+~
+< record A(A<B> \u0062.c // c
+< , A[] b._) { A { var \u0062.c = y; } }
+! 2:9: underscore not allowed here
+
+< import x.b;
+< class A { Object o = (A...  record.var, a.D b._) -> 1; }
+! 2:29: varargs parameter must be the last parameter
+
+~
+< import x.X;
+< import x.b;
+< @M void f(final @N A @X @Y [] [] b.super) {  }
+! 3:36: wrong receiver parameter name
+
+~
+< class A { @M((int[] [] b.c, a.D... var.b @X, void b .c) -> { }) void h() { } }
+! 1:41: ',', ')', or '[' expected
+
+< record A(static int[]
+! 1:10: record components cannot have modifiers
+
+< class A { A(a.D<E> b.@
+! 1:22: <identifier> expected
+
+< class A { a.D _ = y; }
+! 1:15: underscore not allowed here
+
+< class A { A this = y; }
+! 1:13: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { B enum = y; }
+! 1:13: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { void b = y; }
+! 1:18: '(' expected
+
+< class A { void b./* c *
+! 1:17: '(' expected
+
+< class A { void f(A // c
+! 1:19: reached end of file while parsing
+
+~
+< record A(@M B b.c /* c */ , void // c
+<  b) { A { record R(a.D<E>... b .c // c
+< ) { } } }
+! 1:29: did not generate token "@"
+
+< record A(A...  b.1) { }
+! 1:17: ',', ')', or '[' expected
+
+< { record R(a.D b) { } }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { int _.b = y; }
+! 1:15: underscore not allowed here
+
+< enum A { B { A(int this.
+! 1:25: reached end of file while parsing
+
+< int f(void a.b.c.d) {  }
+! 1:19: wrong receiver parameter name
+
+< record A(A b.this[]) { }
+! 1:14: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< record A(a.@Y D _.b) { }
+! 1:17: underscore not allowed here
+
+< record A(a.D b.enum) { }
+! 1:16: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { A b.<T>c = y; }
+! 1:14: ';' expected
+
+< class A { A b.@X c = y; }
+! 1:14: ';' expected
+
+< class A { A this.b = y; }
+! 1:13: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { int b .c = y; }
+! 1:16: ';' expected
+
+< class A { int f(@X((int a) -> 1) void
+<  b) { o = (A @X []... // c
+<  b.super // c
+< ) -> 1; } }
+! 3:4: <identifier> expected
+
+~
+< record A(A @X [] a.b.c.d, A<B> @X ... enum
+< ) { A { record R(final @N A b /* c */ ) { } } }
+! 1:39: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< record A(a.D<E> this.this
+! 1:17: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { A<B> this = y; }
+! 1:16: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< import x.X;
+< import x.b;
+< class A { int f(@X((var b.b) -> 1) final @N A[] b._ /* c */ ) {  } }
+! 3:51: underscore not allowed here
+
+< record A(a.D<E>  enum) { }
+! 1:18: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< { int[] [] b.assert = y; }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { A assert.b = y; }
+! 1:13: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< { try (A b.super = y) { } }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @M void f(int b.this[]) {  }
+! 1:21: legacy array notation not allowed on receiver parameter
+
+< class A { Object o = (int //
+! 1:29: reached end of file while parsing
+
+< import x.b;
+< class A { A[] b.
+! 2:16: ';' expected
+
+~
+< <T> void f(@X(() -> { o = (void b.1 [] // c
+< ) -> 1; }) static int[] [] b, a.D<E>... b\u002ec) {  }
+! 2:19: modifier static not allowed here
+
+< class A { a.@Y D var.b = y; }
+! 1:21: ';' expected
+
+< class A { var b\u002ec = y; }
+! 1:11: 'var' is not allowed here
+
+< record A(A[] b, a.D<E> b._ //
+! 1:26: underscore not allowed here
+
+~
+< import x.b;
+< import x.B;
+< record A(@M int record.var, @M A @X [] b .c, A @X [] b.assert /* c */ ) { }
+! 3:56: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+<"class A { A(A... this.b []) { "
+! 1:25: varargs notation not allowed on receiver parameter
+
+~
+< class A { Object o = (a.D b.c)
+! 1:31: reached end of file while parsing
+
+< record A(int[] []
+<  b.this) { }
+! 2:4: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< <T> void f(@X((int a) -> 1) var
+! 1:29: reached end of file while parsing
+
+< class A { A(@X((void b.class, s
+! 1:24: <identifier> expected
+
+<"class A { { o = (b.c, b) -> 1; "
+! 1:18: <identifier> expected
+
+< enum A { B { A<B> enum = y; } }
+! 1:19: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< import x.B;
+< record A(int a, int E.var) {  }
+! 2:17: expected token: 'E'; generated var instead
+
+< class A { record R(int a, A<E> E, A[] D.B) { } }
+! 1:35: expected token: 'D'; generated B instead
+
+< class A { void f() { record R(int a, A<E> D.E) { } } }
+! 1:40: expected token: 'D'; generated E instead
+
+< import x.C;
+< class A { Object o = (int a, A @X [] C.B) -> a.b; }
+! 2:33: expected token: 'C'; generated B instead
+
+< import x.D;
+< import x.G;
+< class A { record R(int a, @Y A B.G) { } }
+! 3:30: expected token: 'B'; generated G instead
+
+< import x.B;
+< import x.D;
+< import x.F;
+< record A(A a, @M a.D
+< G.G.C) {  }
+! 4:18: expected token: 'G'; generated C instead
+
+< import x.B;
+< import x.C;
+< import x.F;
+< class A { record R(A a, A... var.B) { } }
+! 4:25: expected token: 'var'; generated B instead
+
+< import x.B;
+< import x.C;
+< record A(int a, a.D G.F.C.a, int
+< x) { Object o = 1; }
+! 4:13: field declaration must be static (...)
+
+< import x.B;
+< import x.C;
+< import x.F;
+< class A { Object o = (int a, final B x.x) -> B; }
+! 4:36: expected token: '.'; generated ) instead
+
+< import x.D;
+< import x.E;
+< record A(A a, @X((final var a, final var x) -> B) B a.a) {  }
+! 3:51: expected token: '.'; generated ) instead
+
+< import x.B;
+< import x.F;
+< import x.G;
+< class A { Object o = (final B a, @M B[]... G.E) -> 1; }
+! 4:37: expected token: 'G'; generated E instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.G;
+< record A(A a, @Y A var.B.F) {  }
+! 6:18: expected token: 'var'; generated F instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< class A { void f(@X((int a, A... var) -> a.b) int a) { } }
+> class A {
+>   void f(@X((int a, A... var) -> a.b) int a) {}
+> }
+
+< import x.B;
+< import x.C;
+< import x.E;
+< import x.F;
+< record A(A a, @M(b = E.x) A @Y ... B.var) {  }
+! 5:30: expected token: 'B'; generated var instead
+
+< import x.F;
+< import x.G;
+< class A { Object o = (final B a, a.D C, @M(b = E.x) int D.G.F.a) -> B; }
+! 3:53: expected token: 'D'; generated a instead
+
+< import x.C;
+< import x.D;
+< import x.F;
+< class A { void f() { try { } catch (int var.var) { x(); } } }
+! 4:37: expected token: '.'; generated ) instead
+
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { Object o = (A a, final C.F G.a) -> B; }
+! 5:34: expected token: 'G'; generated a instead
+
+< import x.B;
+< import x.C;
+< import x.E;
+< import x.F;
+< class A { void f() { try { } catch (A B.a) {  } } }
+! 5:37: expected token: 'B'; generated a instead
+
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { { try { } catch (A | int | A[] G.x) { o = D.g(); } } }
+! 4:38: expected token: 'G'; generated x instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< class A { Object o = (int a, @X(1) C.F var.F.E.C, @Y A C) -> B; }
+! 4:36: expected token: 'var'; generated C instead
+
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { record R(A a, @M A... G.x) { } }
+! 6:28: expected token: 'G'; generated x instead
+
+< import x.C;
+< import x.F;
+< class A { record R(int a, int x) { } void f() { o = (A a, @M int F.E) -> B; } }
+! 3:62: expected token: 'F'; generated E instead
+
+< import x.B;
+< import x.D;
+< import x.E;
+< import x.G;
+< class A { void f() { try { } catch (final int B.D) {  } } }
+! 5:43: expected token: 'B'; generated D instead
+
+~
+< import x.B;
+< import x.D;
+< import x.F;
+< import x.G;
+< record A(int a, @M B C.C, @Y A B, @M(b = E.x) a.D B.a) {  }
+! 5:27: did not generate token "."
+
+~
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.G;
+< record A(int a, @M(b = E.x) @Y A var.var, A[] E, C.F x) {  }
+! 5:43: did not generate token "."
+
+< import x.F;
+< import x.G;
+< class A { { try { } catch (A[] | B B.E) { o = (var a, @M var C) -> { o = 1; }; } } }
+! 3:34: expected token: 'B'; generated E instead
+
+< class A { { o = () -> { try (A r = b) { } catch (C.F | int a.D) {  } }; } void f() { o = () -> { o = 1; }; } }
+! 1:56: expected token: 'a'; generated D instead
+
+~
+< import x.C;
+< import x.E;
+< class A { void f(@X(1) int a) { } { try { } catch (a.D E) { try { } catch (@M A @X [] | A | A<E> x) { o = 1; } } catch (C.F a) { try { } catch (A @X [] var) { record R(int a, @M int
+< C.C, A @X [] F, @M(b = E.x) int D.var) { } } } finally { } } }
+! 4:6: did not generate token "."
+
+< import x.B;
+< import x.C;
+< import x.E;
+< import x.G;
+< record A(int a, @M @Y A F, @M(b = E.x) B var.E.E, a.D
+< B) { { x(); } }
+! 6:6: instance initializers not allowed in records
+
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { record R(int a, @X((final var a, var F) -> a.b) B var.C) { } }
+! 5:59: expected token: 'var'; generated C instead
+
+< import x.D;
+< import x.F;
+< import x.G;
+< class A { void f(@X((final var a, var G.D) -> { o = 1; }) int a) { } void f() { x(); } }
+! 4:21: expected token: 'G'; generated D instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< record A(A a, A B.a) { { try { } catch (@M B B) {  } } }
+! 7:24: instance initializers not allowed in records
+
+~
+< import x.B;
+< import x.C;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { void f() { record R(int a, @Y A B.B, A<E> E.x.F.G) { } } }
+! 6:48: did not generate token "."
+
+< import x.B;
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { void f() { try { } catch (A | @Y A | A var.B.B.G) {  } } }
+! 6:48: expected token: 'var'; generated G instead
+
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.G;
+< class A { Object o = (int a, @X((@M var a, final var x) -> 1) B[]... G.B) -> a.b; }
+! 5:63: expected token: 'G'; generated B instead
+
+< import x.B;
+< import x.C;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { void f(@X((A a, final A[] a.F.E.var, A @X [] F) -> 1) int a) { } }
+! 6:33: expected token: 'a'; generated var instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.F;
+< import x.G;
+< class A { void f(@X((int a, final A var.E.D.B, final int a.B) -> B) int a) { } }
+! 6:35: expected token: 'var'; generated B instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.G;
+< class A { void f() { o = () -> { o = (final B a, @G(1) final A... C.a) -> B; }; } }
+! 6:62: expected token: 'C'; generated a instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.F;
+< import x.G;
+< class A { void f() { o = () -> { try { } catch (A<E> | a.D | a.D D.D) { x(); } }; } }
+! 6:62: expected token: '.'; generated ) instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.F;
+< import x.G;
+< class A { void f() { o = D.g(); } Object o = (int a, @M(b = E.x) int
+< var.G) -> C.x; }
+! 6:66: expected token: 'var'; generated G instead
+
+< import x.B;
+< import x.D;
+< import x.G;
+< class A { void f() { try (A r = b) { } catch (A[] a.a) { o = (var a, var G.C) -> { record R(A a, int E.D) { } }; } } }
+! 4:47: expected token: '.'; generated ) instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.F;
+< record A(A a, @X((int a, @M(b = E.x) A... B.var) -> C.x) a.D G) { record R(int a, int x.D) { } }
+! 6:38: expected token: 'B'; generated var instead
+
+< import x.B;
+< import x.D;
+< import x.F;
+< import x.G;
+< class A { void f() {  } Object o = (int a, A var.C.F.a, B[]... F.F) -> { record R(A a, C.F B.D, A[] a, @M B
+< E.D.B.C) { } }; }
+! 5:44: expected token: 'var'; generated a instead
+
+< import x.B;
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< record A(int a, B
+< F, int var.B, @M int D.D.E.a) { void f(@X((final B a, A @X [] E.E.B, A @X [] G.var.G) -> { x(); }) int a) { } }
+! 7:4: expected token: 'var'; generated B instead
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.F;
+< import x.G;
+< class A { void f() { try { } catch (A var.x) { try (A r = b) { } catch (a.D a) {  } } } record R(A a, A @X []
+< F.E, B
+< F, @M(b = E.x) A
+< D.D.E.var) { } }
+! 6:37: expected token: 'var'; generated x instead
+
+~
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.G;
+< class A { Object o = () -> { try { } catch (C.F F) { record R(int a, int E.E.D.E, C.F var) { } } catch (C.F | a.D B.B) { try { } catch (A @X [] | C.F C.G) { x(); } } finally { } }; }
+! 5:83: did not generate token "."
+
+~
+< <T> @X((int... a.b) -> = ) int f() { }
+! 1:24: illegal start of expression
+
+~
+< <T> @X(1 + , (d, d) { int = 1; }) int f() { }
+! 1:23: not a statement
+
+< class A { @X(1 + , (d) -> ) }
+! 1:18: illegal start of expression
+
+~
+< <T> @X(a = void, (B... c) -> { return, (var c.d, int e) -> 1) A() { }
+! 1:47: not a statement
+
+< @X("(int... a.b) -> 1 1, =) class A { }
+! 1:4: unclosed string literal
+
+< <T> @X((var a, var a) -> = ) int f() { }
+! 1:26: illegal start of expression
+
+~
+< @X((var c.d, var a.b) -> 1.g(1 2)) class A { }
+! 1:28: ')' expected
+
+~
+< class A { @X((int a.b, int a @X []) -> 1, =) }
+! 1:43: illegal start of expression
+
+~
+< public <T> @X({(A<B> a.b, var c.d) -> }) int f();
+! 1:39: illegal start of expression
+
+~
+< class A { @X((var c.d) -> , (var c, int e) -> 1) }
+! 1:27: illegal start of expression
+
+< class A { @X(new void(), (var a, var c.d) -> { }) }
+! 1:17: <identifier> expected
+
+~
+< public <T> @X({(@Y int a.b, var a) -> = }) int f();
+! 1:39: illegal start of expression
+
+~
+< class A { @X(a = (var[] a.b) -> { return ]) int x; }
+! 1:42: illegal start of expression
+
+~
+< @X((int a.b, var c.d) -> =  ]) package a; class A { }
+! 1:26: illegal start of expression
+
+< class A { Object o = new @X((B... c) -> .g(1 2)) A(); }
+! 1:41: illegal start of expression
+
+~
+< class A { record R(@X((var[] a.b, A<B> a.b) ->  ]) int a) { } }
+! 1:49: illegal start of expression
+
+< <T> @X((d, var a) -> ) A f
+! 1:8: invalid lambda parameter declaration (...)
+
+< <T> @X(a = (B... c) -> ) A() { }
+! 1:24: illegal start of expression
+
+< @X(a.1, (var a) 1 ]) class A { }
+! 1:5: ')' expected
+
+~
+< class A { @X((@Y int a.b) 1 ]) }
+! 1:26: -> expected
+
+< <T> @X((var a.b, var[] a) -> ) A f
+! 1:24: 'var' is not allowed as an element type of an array
+
+< @X((int c) -> f(1 2);) class A { }
+! 1:18: ')' or ',' expected
+
+< class A { @X((var a) 1 )) int x; }
+! 1:21: -> expected
+
+< <T> @X((var a, int c) -> 1 , ,) A f
+! 1:8: invalid lambda parameter declaration (...)
+
+< @X(b, ; (B... c) ->  1) class A { }
+! 1:7: illegal start of expression
+
+< @X((int c, var c.d) -> ) class A { }
+! 1:4: invalid lambda parameter declaration (...)
+
+< <T> @X((var c.d, var[] a.b) -> ;) A f
+! 1:24: 'var' is not allowed as an element type of an array
+
+< @X((int a @X []) -> 1, =) class A { }
+! 1:24: illegal start of expression
+
+~
+< class A { @X((A<B> a.b, int c) = ;) }
+! 1:31: -> expected
+
+~
+< class A { @X((var a.b) -> { return) }
+! 1:35: illegal start of expression
+
+~
+< @X((int a.b, var[] a) 1 1) class A { }
+! 1:20: 'var' is not allowed as an element type of an array
+
+< class A { @X(void, (d) { int = 1; }) }
+! 1:14: illegal start of expression
+
+< <T> @X((var[] a, d) { x }) void f() { }
+! 1:15: 'var' is not allowed as an element type of an array
+
+< <T> @X(a = , (@Y int a.b) ) int f() { }
+! 1:12: illegal start of expression
+
+< class A { @X((var a, var a.b[]) -> 1) }
+! 1:29: ',', ')', or '[' expected
+
+~
+< class A { @X((var[] a.b, var a) -> 1) }
+! 1:39: illegal start of type
+
+< <T> @X(a = void, (int a @X []) ) A() { }
+! 1:12: illegal start of expression
+
+< <T> @X(a = x -> , (int c) -> = ) A() { }
+! 1:17: illegal start of expression
+
+< @X(1 1, (var[] a, d) -> 1 ]) class A { }
+! 1:5: ')' expected
+
+< @X(int, (B... c) -> 1 1 , ,) class A { }
+! 1:7: '.class' expected
+
+~
+< public <T> @X({(var c.d) -> 1}) int f();
+! 1:13: java.lang.NullPointerException: Cannot invoke "com.google.googlejavaformat.Input$Token.getTok()" because "endToken" is null (...)
+
+~
+< <T> @X(a = (var c.d, int c) -> 1) A() { }
+! 1:2: expected token: 'X'; generated ( instead
+
+< <T> @X(int, (var a, d) ->  1) int f() { }
+! 1:13: invalid lambda parameter declaration (...)
+
+< @X(= , (var a, d) -> 1, void) class A { }
+! 1:4: illegal start of expression
+
+< class A { @X({= , (var a)  , ,}) int x; }
+! 1:15: illegal start of expression
+
+< public <T> @X({"(d) -> .g(1 2)}) int f();
+! 1:16: unclosed string literal
+
+< public <T> @X({b, ; (d) -> { }}) int f();
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< class A { @X(a = (A<B> a.b) -> 1) int x; }
+! 1:20: ')' expected
+
+< <T> @X("(var[] a.b, B... c) -> f(1 2);) A f
+! 1:8: unclosed string literal
+
+~
+< @X((int a.b) -> { }) package a; class A { }
+! 1:4: expected token: 'int'; generated ) instead
+
+< class A { @X((int c) { int = 1; }) int x; }
+! 1:21: -> expected
+
+< <T> @X(new int[], (int c, var a) -> 1 1) A f
+! 1:19: invalid lambda parameter declaration (...)
+
+< @X((int... a.b, var[] a.b) -> 1;) class A { }
+! 1:12: varargs parameter must be the last parameter
+
+~
+< class A { @X((var c.d, @Y int a.b) -> 1 1;) }
+! 1:40: ')' expected
+
+~
+< class A { @X(a = @Y((var c.d) -> 1)) int x; }
+! 1:21: expected token: 'var'; generated ) instead
+
+< class A { @X({ , (int c) -> 1 1 , ,) int x; }
+! 1:17: annotation is missing element value
+
+< public <T> @X({(d) -> { int = 1; }}) int f();
+! 1:25: not a statement
+
+< <T> @X(1 + , (d, var a.b) -> f(1 2), void) A f
+! 1:14: invalid lambda parameter declaration (...)
+
+< class A { @X((int), (int a @X []) -> f(1 2)) }
+! 1:19: illegal start of expression
+
+< class A { @X({"(int a.b) -> { return}) int x; }
+! 1:15: unclosed string literal
+
+< class A { @this int x; }
+! 1:12: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { A(@yield  int c[], A this) { } }
+! 1:32: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< enum E { X(f(a::this)) }
+! 1:17: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { A(A d, B e, A<this> c) { } }
+! 1:25: illegal start of type
+
+< record A(A d, B e, @X(A<B>::yield) this A.this) { }
+! 1:36: illegal start of type
+
+< import a.B;
+< class A { void f(A d, B e, A<A.> c) { } }
+! 2:32: <identifier> expected
+
+< record A(int a) { void f(@X(a = A<B>::var) A... this[]) }
+! 1:53: varargs notation not allowed on receiver parameter
+
+< class A { A(int d, A<@X(var -> new record.this()) B> c) { } }
+! 1:43: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< enum E { X(@) }
+! 1:13: <identifier> expected
+
+< enum E { X(@A) }
+! 1:14: illegal start of expression
+
+< record A(int a) { void f(A d, B e, @x.x  int this void f() { a.this.b(); } }
+! 1:46: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f(A d, B e, @X(a.b::record)  int ) { } int g() { return x; } }
+! 1:48: <identifier> expected
+
+< class A { void f(@X((A.this record) -> new record.this()) A... this, A b.c) { } }
+! 1:28: ')' expected
+
+< class A { class B { void f(A.B @d.yield.this ... c) { g(); } int x = (, b) -> 1; } }
+! 1:70: expected token: ','; generated <error> instead
+
+< class A { void g() { new B() { A(int d, A @X(a = super::enum) ... , A b.c) { } }; } }
+! 1:57: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { void f(A c) }
+! 1:22: '{' or ';' expected
+
+< enum A { X; void f(A<? extends @X(new a() { class record extends B {  } }) B> c) { } }
+! 1:51: 'record' not allowed here (...)
+
+< class A { void f(A.B c }
+! 1:23: ',', ')', or '[' expected
+
+< enum E { X(@A.this.this) }
+! 1:15: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< @interface A { A(int ) { } }
+! 1:17: <identifier> expected
+
+< class A { void f(@B A<B> c }
+! 1:27: ',', ')', or '[' expected
+
+< class A { void f(@x  A c[] }
+! 1:27: ',', ')', or '[' expected
+
+< enum E { X(@this.d.record) }
+! 1:13: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f(A<B> ) { } }
+! 1:22: <identifier> expected
+
+< class A { void f(int @ [] c) }
+! 1:23: <identifier> expected
+
+< class A { void f(A.B c, A b.c }
+! 1:30: ',', ')', or '[' expected
+
+< class A { @X(a.new 1()) int x; }
+! 1:19: <identifier> expected
+
+< class A { A(@X(new B() { class A permits this.yield {  } int this[]; }) A<@X(a.<B>this) B> A.this) { } }
+! 1:34: invalid permits clause (...)
+
+< class A { void f(this @A ... c }
+! 1:18: illegal start of type
+
+< class A { void g() { new B() { void f(A d, B e, @assert.record.1 A... ) { } int g() { return x; } }; } }
+! 1:50: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< enum E { X(f(@this A.this::x)) }
+! 1:15: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< @interface A { A(@a A... c) { } }
+! 1:17: <identifier> expected
+
+< class A { @X(new this()) int x; }
+! 1:18: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< enum E { X(f(a.super.<B>yield)) }
+! 1:30: '(' expected
+
+< class A { @X(@b.A A.B::a) int x; }
+! 1:18: ')' expected
+
+< class A { void f(A.@_ B c[]) { } }
+! 1:21: underscore not allowed here
+
+< class A { void f(int c @this []) }
+! 1:33: '{' or ';' expected
+
+< class A { void f(B A.this, A this }
+! 1:30: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< interface A { void f(A<var> this) }
+! 1:24: 'var' is not allowed here
+
+< class A { void f() { @var int x; } }
+> class A {
+>   void f() {
+>     @var int x;
+>   }
+> }
+
+< class A { void f(@var.b A... this) }
+! 1:34: varargs notation not allowed on receiver parameter
+
+< class A { void f(@a.c.x this c) { } }
+! 1:25: illegal start of type
+
+< class A { void f(A.this ) int this; }
+! 1:24: <identifier> expected
+
+< record A(int a) { void f(@x. A... c }
+! 1:31: illegal start of type
+
+< record A(int d, int @a ... this[]) { }
+! 1:28: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { A(A d, B e, int[] this) { } }
+! 1:29: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { A(A.@X((a).<B>x(1)) B ) { } }
+! 1:32: <identifier> expected
+
+< class A { Object o = (B this[]) -> 1; }
+! 1:24: ')' expected
+
+< class A { void f(A.@x.A.d B b.this.d) }
+! 1:37: wrong receiver parameter name
+
+< record A(int @X(this.this[0]) [] c) { }
+! 1:22: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f(@X(a = a::this) A...  }
+! 1:38: <identifier> expected
+
+< class A { class B { void f(@B.a this  } }
+! 1:33: illegal start of type
+
+< class A { void f(@X(new B()) A... ) { } }
+! 1:34: <identifier> expected
+
+~
+< class A { A(@X((@X(new c() { <c> void a(@X(new B((record,d,this) -> { final A x, this; }) { A A = (a, b) -> 1; A<this> this = 1; }) int[] d, @c A<B> d) default a().a::b; record assert(@X(a instanceof final A record) A.B record..this, A.b A) {  } int this = 1; }) A) a) A c, A this) { } }
+! 1:228: illegal '.'
+
+< class A { abstract void f(A<B> , A b.c); }
+! 1:31: <identifier> expected
+
+< enum E { X(f(a instanceof final A enum)) }
+! 1:33: modifier final not allowed here
+
+< import a.B;
+< class A { @X(int[]::) int x; }
+! 2:21: <identifier> expected
+
+< import a.B;
+< class A { A(@var.b.B A ) { } }
+! 2:23: <identifier> expected
+
+< interface A { void f(@yield  A.this this }
+! 1:41: ',', ')', or '[' expected
+
+< interface A { void f(A.this c) { } int m }
+! 1:42: = expected

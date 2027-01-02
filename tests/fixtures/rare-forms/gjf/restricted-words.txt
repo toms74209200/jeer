@@ -1,0 +1,1577 @@
+# var, yield, record, sealed and permits as types and names
+
+<"enum \\u0045\u00ad { "
+! 1:15: reached end of file while parsing
+
+<"/* c */ record\u00ad x;"
+! 1:18: '(' expected
+
+< class A { void f() { switch (o) { case record -> { } case opens provides when w\u0068en -> { } } } }
+! 1:79: expected token: 'w\u0068en'; generated when instead
+
+<"class A { void f(to\u001a... x) { } } opens"
+! 1:34: reached end of file while parsing
+
+<"\\u0072ecord non\ufeff class A { }"
+! 1:17: '(' expected
+
+< class A<uses> { } import static
+! 1:19: class, interface, annotation type, enum, record, method or field expected
+
+<"class yield\u00ad { }"
+! 1:7: 'yield' not allowed here (...)
+
+<"enum var { E\u001a; }"
+! 1:6: 'var' not allowed here (...)
+
+< yield sealed { }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { B<non> x; A\u001a<B> y; }
+! 1:21: expected token: 'A\u001a'; generated A instead
+
+< class \u0041 { <T
+! 1:18: reached end of file while parsing
+
+<"s\\u00adealed no\u00adn-seal\u00ad\\u0065d class A { } permits\u001a A\u200b\u00ad"
+! 1:44: class, interface, annotation type, enum, record, method or field expected
+
+< module sealed { requires \u0075ses; }
+! 1:26: expected token: '\'; generated uses instead
+
+< class A<sealed> { }
+! 1:9: 'sealed' not allowed here (...)
+
+< import non; class A
+! 1:11: '.' expected
+
+< enum E { B; yield; }
+! 1:13: enum constant not expected here
+
+<"class A { var\u200b[] x; }"
+! 1:15: 'var' is not allowed here
+
+< class A<\u0075ses> { }
+! 1:9: expected token: '\'; generated uses instead
+
+< import var; class A { }
+! 1:11: '.' expected
+
+<"import open\u001a; class A { }"
+! 1:13: '.' expected
+
+< record record class A { }
+! 1:8: 'record' not allowed here (...)
+
+< enum exports { B, module }
+> enum exports {
+>   B,
+>   module
+> }
+
+< module yield { non with; }
+! 1:16: module directive keyword or '}' expected
+
+< /* c */ non non class A { }
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< \u006dodule when class A { }
+! 1:17: '{' expected
+
+< sealed n\u006fn-sealed class
+! 1:29: reached end of file while parsing
+
+<"enum sealed\u001a { B, \\u0045(1); }"
+! 1:6: 'sealed' not allowed here (...)
+
+< exports f() { } non class A { }
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+< class A { <yield> void f() { } }
+! 1:12: 'yield' not allowed here (...)
+
+<"class A { void f() { permits\u00ad -op\\u0065n class B { } } }"
+! 1:31: not a statement
+
+< class A { void f() { x = record:
+! 1:32: ';' expected
+
+< record \
+! 1:8: illegal character: '\'
+
+< class A { uses-yield class B { } }
+! 1:15: <identifier> expected
+
+< class record { A(int x) { } A x; }
+! 1:7: 'record' not allowed here (...)
+
+<"class A { void f() { final non R() "
+! 1:33: ';' expected
+
+< permits to
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { B<record> x; whe\u001an<B> y; }"
+! 1:13: 'record' is not allowed here
+
+< class A { void f(permits... x) { } }
+! 1:18: 'permits' is not allowed here
+
+< import u\u0
+! 1:12: illegal unicode escape
+
+< non var { }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"uses class "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { void f(int permits) { } } package requires; class A { }
+! 1:37: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { void f() { switch (o) { case when -> { } case \\u0077hen with when n\u001aon -> { } } } }"
+! 1:57: expected token: '\'; generated when instead
+
+< class A { void f() { provides = 1; o\u0070ens++; sealed[0] = 1; } }
+! 1:36: expected token: 'o\u0070ens'; generated opens instead
+
+< class A { transitive x; } var class A { }
+! 1:27: class, interface, annotation type, enum, record, method or field expected
+
+< open var a { }
+! 1:6: expected 'module'
+
+< var with a { }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { void f() { x = x\ufeff::new; } }
+! 1:26: expected token: 'x\ufeff'; generated x instead
+
+<"module permits { r\ufeffequir\u00ades transitiv\ufeffe; }"
+!"1:8: expected token: 'r\ufeffequir\u00ades'; generated requires instead"
+
+<"class A { void f() { record = 1; permits++; re\\u0071uire\u001as[0] = 1; } }"
+!"1:45: expected token: 're\\u0071uire\u001as'; generated requires instead"
+
+<"enum E\u00ad { B, \\u"
+! 1:16: illegal unicode escape
+
+< to enum E { X }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"when\u0001 non a { }"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { void f() { x = o instanceof when; "
+! 1:44: reached end of file while parsing
+
+< class A<var> { }
+! 1:9: 'var' not allowed here (...)
+
+< non enum E { X }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object o = yield -> 1; } class A { void f() { switch (o) { case requires -> { } case opens sealed when non -> { } } } }
+> class A {
+>   Object o = yield -> 1;
+> }
+>
+> class A {
+>   void f() {
+>     switch (o) {
+>       case requires -> {}
+>       case opens sealed when non -> {}
+>     }
+>   }
+> }
+
+< /* c */ class A { void f() { x = requires::ne
+! 1:46: reached end of file while parsing
+
+< permits ope\u006e
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< when enum E { X }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+<"class A { Object o = (with\u001a .. #"
+! 1:30: illegal '.'
+
+~
+<"class A { void f(o\u00adpen \\u0041 .."
+! 1:32: illegal '.'
+
+< /
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< \u0 #
+! 1:4: illegal unicode escape
+
+< /* c #
+! 1:1: unclosed comment
+
+< class #
+! 1:7: illegal character: '#'
+
+< open  #
+! 1:7: illegal character: '#'
+
+< /* c */ #
+! 1:9: illegal character: '#'
+
+< import  #
+! 1:9: illegal character: '#'
+
+< /* c */ enum
+! 1:13: reached end of file while parsing
+
+<"import mo\u00ad #"
+! 1:12: illegal character: '#'
+
+< sea\u006ced int
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< /* c */ sealed #
+! 1:16: illegal character: '#'
+
+< /* c */ sealed int
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< sea\u006ced interface
+! 1:22: reached end of file while parsing
+
+< /* c */ sealed interface  #
+! 1:27: illegal character: '#'
+
+< class A { void f() { final #
+! 1:28: illegal character: '#'
+
+<"class A { Object o = (with\u001a ."
+! 1:30: reached end of file while parsing
+
+<"class A { Object o = (with\u001a ... #"
+! 1:33: illegal character: '#'
+
+<"class A { void f(o\u00adpen \\u0041 ..."
+! 1:30: ',', ')', or '[' expected
+
+< class A { void f() { rec\u006frd =
+! 1:35: reached end of file while parsing
+
+< class A { void f() { x = new exports
+! 1:37: reached end of file while parsing
+
+< class A { void f() { x = new exports\
+! 1:37: illegal character: '\'
+
+~
+< /* c */ class A { Object o = (\u006fpen ..
+! 1:42: illegal '.'
+
+< \
+! 1:1: illegal character: '\'
+
+< i
+! 1:1: reached end of file while parsing
+
+< record \u0052(int x) { \u0074o\u00ad throw #
+! 1:37: <identifier> expected
+
+<"A\u00ad "
+! 1:1: reached end of file while parsing
+
+< \u0
+! 1:4: illegal unicode escape
+
+<"A\u00ad c"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< enum
+! 1:5: reached end of file while parsing
+
+< yield
+! 1:1: reached end of file while parsing
+
+< \u006d
+! 1:1: reached end of file while parsing
+
+< open m
+! 1:6: expected 'module'
+
+<"yield\ufeff"
+! 1:1: reached end of file while parsing
+
+< class \
+! 1:7: illegal character: '\'
+
+< \u006f #
+! 1:8: illegal character: '#'
+
+< class \u
+! 1:9: illegal unicode escape
+
+<"enum E\u001a\u001a"
+! 1:9: reached end of file while parsing
+
+< module a
+! 1:9: reached end of file while parsing
+
+<"yield\ufeff n"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A e
+! 1:8: '{' expected
+
+< record \u
+! 1:10: illegal unicode escape
+
+<"import mo\u001a"
+! 1:11: reached end of file while parsing
+
+< record R(\
+! 1:10: illegal character: '\'
+
+< class A { <
+! 1:12: reached end of file while parsing
+
+<"import mo\u001ad"
+! 1:12: reached end of file while parsing
+
+< open module
+! 1:12: reached end of file while parsing
+
+< record R(\u
+! 1:12: illegal unicode escape
+
+< class \u0041
+! 1:13: reached end of file while parsing
+
+<"enum E { B; "
+! 1:12: reached end of file while parsing
+
+< module a { e
+! 1:12: module directive keyword or '}' expected
+
+< open module\
+! 1:12: illegal character: '\'
+
+< record \u0 #
+! 1:11: illegal unicode escape
+
+< /* c */ class
+! 1:14: reached end of file while parsing
+
+<"export\\u0073\u001a"
+! 1:1: reached end of file while parsing
+
+<"module a { u\u007f"
+! 1:12: module directive keyword or '}' expected
+
+< open module\u
+! 1:14: illegal unicode escape
+
+<"record R(int "
+! 1:13: reached end of file while parsing
+
+< record \u0052
+! 1:14: reached end of file while parsing
+
+< import a.D;
+< import a.L;
+< import a.b.N;
+< import a.b.T;
+<
+< class A { void f() { switch (o) { case 1: if (o instanceof D  x) { } default: \u0076ar x, z = 1; } } }
+<
+! 6:79: 'var' is not allowed in a compound declaration
+
+< import a.D;
+< import static q.Z.Q;
+<
+< class A { var @P(Q.c) [] x; }
+<
+! 4:1: expected token: '@'; generated x instead
+
+< import static q.Z.L;
+< import a.b.M;
+<
+< void f() { var x @N [] = (L) y; }
+<
+! 4:1: expected token: '@'; generated = instead
+
+< import a.M;
+< import a.N;
+<
+<"class A { Object o = (final va\u00adr y) -> var; }"
+<
+!"4:22: expected token: 'va\u00adr'; generated y instead"
+
+< import a.b.E;
+< import a.M;
+<
+< void f(@P(o instanceof T(var x)) va\u0072 x) { }
+<
+! 4:34: 'var' is not allowed here
+
+< import a.b.P;
+< import a.Q;
+<
+< class A { Object o = (var @M(Q.c) ... x) -> 1; }
+<
+! 4:22: expected token: '@'; generated x instead
+
+< import a.b.M;
+< import a.b.T;
+<
+< class A { @M((var x) -> K.k) var @a.N [] x = y; }
+<
+! 4:25: expected token: '@'; generated x instead
+
+< import a.b.P;
+< import static q.Z.var;
+<
+< class A { @P() var<D> @a.N [] x @N []; }
+<
+! 4:12: expected token: '<'; generated x instead
+
+< import a.K;
+< import a.L;
+< import static q.Z.var;
+<
+< void f(final @P(Q.c) var x) { }
+<
+! 5:22: 'var' is not allowed here
+
+< import a.b.E;
+< import static q.Z.var;
+<
+< class A { class I { var @P(Q.c) [] x; } }
+<
+! 4:11: expected token: '@'; generated x instead
+
+< import a.b.D;
+< import a.M;
+< import a.Q;
+<
+< class A { void f(final @N @M var _) { } }
+<
+! 5:30: 'var' is not allowed here
+
+< import a.b.N;
+< import static q.Z.T;
+< import static q.Z.var;
+<
+< void f(List<D> _) { }
+<
+! 5:16: underscore not allowed here
+
+< import a.D;
+< import a.b.T;
+<
+< void f() { if (o instanceof K.R(final var.E var)) { } }
+<
+! 4:33: expected token: '.'; generated ) instead
+
+< import static q.Z.L;
+< import static q.Z.var;
+<
+< enum A { V; var<D> @a.N [] x @N []; }
+<
+! 4:1: expected token: '<'; generated x instead
+
+< import a.Q;
+< import a.b.T;
+< import static q.Z.var;
+<
+< class A { void f(final var x) { } }
+<
+! 5:24: 'var' is not allowed here
+
+< import static q.Z.L;
+< import static q.Z.var;
+<
+< void f() { if (o instanceof var _) { } }
+<
+! 4:29: 'var' is not allowed here
+
+< import a.b.M;
+< import a.b.Q;
+<
+< interface A { var @P(o instanceof T(var x)) [] x @N []; }
+<
+! 4:55: = expected
+
+< import static q.Z.D;
+< import a.M;
+< import static q.Z.var;
+<
+<"class A { void f(var\u001a x) { } }"
+<
+! 5:18: 'var' is not allowed here
+
+< import a.M;
+< import static q.Z.N;
+< import a.Q;
+<
+< void f() { for (@K.N var y [] : var) { } }
+<
+! 5:22: 'var' is not allowed as an element type of an array
+
+< import a.b.M;
+< import static q.Z.N;
+< import a.T;
+<
+< void f(@M({Q.c, T.d}) var @N [] [] y) { }
+<
+! 5:17: expected token: '@'; generated y instead
+
+< import a.E;
+< import a.L;
+< import static q.Z.N;
+< import a.T;
+<
+< D @N [] x @N []; void main() { }
+<
+! 6:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.K;
+< import a.b.P;
+< import a.b.Q;
+< import static q.Z.var;
+<
+< { var(); } void main() { }
+<
+! 6:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.b.D;
+< import a.P;
+< import a.b.Q;
+<
+< class A { void f() { for (\u0076ar _ : y) { } } }
+<
+! 5:27: expected token: '\'; generated _ instead
+
+< import static q.Z.N;
+< import a.b.P;
+< import static q.Z.var;
+<
+<"void f(@P() /* c */ va\u00adr xs) { }"
+<
+! 5:21: 'var' is not allowed here
+
+< import a.E;
+< import a.K;
+< import a.N;
+<
+< class A { void f() { try (final var @N [] _ = y) { } } }
+<
+! 5:22: expected token: '@'; generated _ instead
+
+< import a.K;
+< import a.M;
+< import static q.Z.N;
+<
+< static { for (var xs : var) { } } void main() { }
+<
+! 5:8: class, interface, annotation type, enum, record, method or field expected
+
+< import a.b.Q;
+< import a.T;
+< import static q.Z.var;
+<
+<"class A { { if (o instanceof var\u001a"
+< xs) { } } }
+<
+! 5:30: 'var' is not allowed here
+
+< import a.b.D;
+< import a.E;
+< import a.b.K;
+< import static q.Z.P;
+<
+< class A { void f(var // e
+< _) { } }
+<
+! 6:18: 'var' is not allowed here
+
+< import static q.Z.Q;
+< import a.T;
+< import static q.Z.var;
+<
+< var @P(Q.c) [] x @N []; void main() { }
+<
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.N;
+< import a.b.T;
+<
+< { @N E x = D::new; g((@P(Q.c) var @N [] x) -> E.f()); } void main() { }
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.b.N;
+< import static q.Z.var;
+<
+< class A { void f() { for (final var xs [] : D.all()) { } } }
+<
+! 4:33: 'var' is not allowed as an element type of an array
+
+< import static q.Z.L;
+< import static q.Z.M;
+< import static q.Z.var;
+<
+< class A { void f(@K.N
+< E _) { } }
+<
+! 6:3: underscore not allowed here
+
+< import a.b.M;
+< import a.b.N;
+< import a.T;
+< import static q.Z.var;
+<
+< class A { void f(var<@N D> y) { } }
+<
+! 6:18: expected token: '<'; generated y instead
+
+< import a.b.P;
+< import a.Q;
+< import a.b.T;
+<
+< void f() { { var y @K.N @N(D.class) [] = (var z) -> z; } }
+<
+! 5:12: expected token: '@'; generated = instead
+
+< import a.K;
+< import a.P;
+<
+< enum A { V; class I { void f() { var x = o instanceof Q(var q), z = 1; } } }
+<
+! 4:34: 'var' is not allowed in a compound declaration
+
+< import a.K;
+< import a.M;
+< import a.T;
+<
+< void f() { g((final List<@M D> x) -> { va\u0072 y = D::new; }); }
+<
+! 5:38: expected token: 'va\u0072'; generated y instead
+
+< import a.E;
+< import a.N;
+< import a.b.P;
+< import static q.Z.var;
+<
+<"class A { { for (var\u001a [] y : var) { } } }"
+<
+! 6:18: 'var' is not allowed as an element type of an array
+
+< import a.b.D;
+< import a.b.N;
+< import static q.Z.var;
+<
+< class A { void f() { g((var @N [] x) -> E.f()); } }
+<
+! 5:24: expected token: '@'; generated x instead
+
+< import a.b.M;
+< import a.P;
+< import static q.Z.var;
+<
+< class A { void f() { if (o instanceof var
+< xs) { } } }
+<
+! 5:39: 'var' is not allowed here
+
+< import a.N;
+< import a.b.P;
+< import static q.Z.var;
+<
+< class A { void f() { \u0076ar @a.N [] @a.N [] var; } }
+<
+! 5:11: expected token: '\'; generated var instead
+
+< import a.b.K;
+< import a.M;
+< import a.N;
+< import static q.Z.var;
+<
+< @P(Q.c) var @N [] x @N []; void main() { }
+<
+! 6:9: class, interface, annotation type, enum, record, method or field expected
+
+< import static q.Z.K;
+< import a.b.L;
+< import static q.Z.var;
+<
+< { for (final var y : y) { } } void main() { }
+<
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+< import static q.Z.Q;
+< import a.b.T;
+< import static q.Z.var;
+<
+< class A { Object o = (D xs, var x) -> E.f(); }
+<
+! 5:22: invalid lambda parameter declaration (...)
+
+< import a.D;
+< import static q.Z.M;
+< import a.b.N;
+<
+< record A(int i) { void f() { g((D x, var y) -> E.f()); } }
+<
+! 5:32: invalid lambda parameter declaration (...)
+
+< import static q.Z.D;
+< import a.E;
+< import static q.Z.N;
+< import a.Q;
+<
+< var<D> @a.N [] x @N []; void main() { }
+<
+! 6:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.K;
+< import a.b.M;
+< import a.b.Q;
+< import static q.Z.var;
+<
+<"class A { void f() { var\u001a _ = 1, z = 1; } }"
+<
+! 6:22: 'var' is not allowed in a compound declaration
+
+< import static q.Z.K;
+< import static q.Z.P;
+< import static q.Z.var;
+<
+< interface A { var @P(Q.c) [] x = E.f(); }
+<
+! 5:1: expected token: '@'; generated x instead
+
+< import a.D;
+< import a.b.K;
+< import static q.Z.L;
+< import static q.Z.M;
+< import a.b.P;
+<
+< void f(final var var) { }
+<
+! 7:14: 'var' is not allowed here
+
+< import a.E;
+< import a.L;
+< import a.T;
+< import static q.Z.var;
+<
+<"class A { void f(final va\u00adr @N [] @M [] x) { } }"
+<
+!"6:24: expected token: 'va\u00adr'; generated var instead"
+
+< import a.E;
+< import static q.Z.P;
+< import static q.Z.var;
+<
+< void f() { for (final var xs @K.N [] = y; ; ) { } }
+<
+! 5:12: expected token: '@'; generated = instead
+
+< import a.b.K;
+< import a.Q;
+<
+< class A { @P(o instanceof T(var x)) var<D> @M((var x) -> K.k) [] x = new T<K>(); }
+<
+! 4:29: expected token: '<'; generated x instead
+
+< import static q.Z.L;
+< import static q.Z.M;
+< import a.b.P;
+<
+< void f() { for (@N /* c */ var x @N @N [] : y) { } }
+<
+! 5:18: expected token: '@'; generated : instead
+
+< import static q.Z.N;
+< import static q.Z.Q;
+< import static q.Z.T;
+< import static q.Z.var;
+<
+< void f(var.@N E y) { }
+<
+! 6:8: expected token: '.'; generated y instead
+
+< import a.b.E;
+< import a.K;
+< import static q.Z.var;
+<
+< class A { void f() { var // e
+< @M({Q.c, T.d}) [] x [] = y; } }
+<
+! 5:22: 'var' is not allowed as an element type of an array
+
+< import static q.Z.K;
+< import a.b.M;
+< import a.N;
+< import static q.Z.var;
+<
+< class A { void f(List<D> _ @P() []) { } }
+<
+! 6:26: underscore not allowed here
+
+< import a.D;
+< import a.b.K;
+< import a.T;
+< import static q.Z.var;
+<
+<"class A { void f(var\u001a @K.N [] var @P(Q.c) []) { } }"
+<
+!"6:18: expected token: 'var\u001a'; generated var instead"
+
+< import static q.Z.K;
+< import static q.Z.M;
+< import a.b.N;
+< import static q.Z.var;
+<
+< class A { void f() { var _ []; } }
+<
+! 6:26: the underscore keyword '_' is not allowed to be followed by brackets
+
+< import a.P;
+< import static q.Z.Q;
+<
+< class A { void f() { g((var x, final @M(new E() { L l; }) List<D> y) -> var); } }
+<
+! 4:24: invalid lambda parameter declaration (...)
+
+< import a.D;
+< import static q.Z.E;
+< import a.K;
+< import a.b.Q;
+< import static q.Z.var;
+<
+< static { var(); } void main() { }
+<
+! 7:8: class, interface, annotation type, enum, record, method or field expected
+
+< import a.b.K;
+< import static q.Z.Q;
+< import static q.Z.var;
+<
+< class A { void f() { var /* c */ _; var var = var(1); } }
+<
+! 5:35: = expected
+
+< class A { class B extends yield @ A [ ] implements var , var
+! 1:52: 'var' is not allowed here
+
+~
+< void main ( ) { try { } finally instanceof
+! 1:33: not a statement
+
+< class A { < T extends sealed & var . x [ ::
+! 1:23: 'sealed' is not allowed here
+
+< class A { void f ( ) { x = var -> 1 sealed
+<
+! 1:36: ';' expected
+
+< class B extends x . permits implements yield @ A [ ] , permits { }
+< // c
+! 1:56: 'permits' is not allowed here
+
+< class
+< A
+< extends
+< instanceof
+< [
+< ]
+< @
+< A
+< [
+< ]
+< {
+< }
+< // c
+! 4:1: illegal start of type
+
+< class
+< A
+< extends
+< permits
+< <
+< permits
+< var
+< >
+< @
+< A
+< [
+< ]
+! 6:1: 'permits' is not allowed here
+
+< class A { F x = ( ) -> { var + permits ; } ; ::
+! 1:30: not a statement
+
+< record R ( final [
+! 1:12: record components cannot have modifiers
+
+~
+< void main ( ) { x = o instanceof var ( sealed @ A
+! 1:50: modifier sealed not allowed here
+
+< enum E implements a . sealed [ ] [ ] { X { sealed interface I permits permits "x
+! 1:79: unclosed string literal
+
+< permits void @ A x ;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { record yield
+! 1:18: reached end of file while parsing
+
+<"class A { void f ( ) { x = new permits < permits > @ "
+! 1:42: 'permits' is not allowed here
+
+< void
+< f
+< (
+< )
+< throws
+<"yield "
+! 6:6: reached end of file while parsing
+
+< class A { interface yield
+! 1:21: reached end of file while parsing
+
+< enum E implements final {
+! 1:19: illegal start of type
+
+~
+< void
+< main
+< (
+< )
+< {
+< final
+< a
+< .
+< permits
+< [
+< ]
+< record
+< [
+< ]
+< =
+< x
+< ->
+< 1
+< ,
+< record
+< ,
+< var
+< @
+< A
+< [
+< ]
+< {
+< 1
+< }
+< ;
+< }
+! 28:1: not a statement
+
+~
+< void main ( ) { for ( final sealed < record [ ] [ ] > [ ] @ A [ ] var = f ( a ) : a ) { } }
+! 1:83: not a statement
+
+< enum E implements permits <
+! 1:28: reached end of file while parsing
+
+< class A { final permits f (
+<
+! 1:17: 'permits' is not allowed here
+
+< class A { permits . & f ( )
+<
+! 1:20: <identifier> expected
+
+~
+< @ A var f ( static _ , sealed
+! 1:20: modifier static not allowed here
+
+< class A extends @ < A var { }
+! 1:18: <identifier> expected
+
+<"enum E implements sealed { X "
+! 1:19: 'sealed' is not allowed here
+
+~
+< interface I { @ A yield [ ] <
+! 1:30: reached end of file while parsing
+
+~
+<"void main ( ) { @ A var :: m "
+! 1:28: not a statement
+
+< void main ( ) { finally = ; }
+! 1:25: illegal start of expression
+
+< class A { A < ? super sealed [
+! 1:31: reached end of file while parsing
+
+< class A { permits sealed x ; }
+! 1:11: 'permits' is not allowed here
+
+< class A { sealed permits . x x
+! 1:11: 'sealed' is not allowed here
+
+< interface
+< I
+< {
+< class
+< B
+< extends
+< a
+< .
+< yield
+< implements
+< record
+< [
+< ]
+< [
+< ]
+! 12:1: reached end of file while parsing
+
+< class A { void f ( ) { finally ::
+! 1:32: illegal start of expression
+
+~
+< void main ( ) { finally int x = {
+! 1:29: variable declaration not allowed here
+
+< class A { static yield permits = {
+! 1:18: 'yield' is not allowed here
+
+< class A { record R ( yield ...
+< // c
+! 1:22: 'yield' is not allowed here
+
+<"class A { sealed yield [ ] x ; } ) "
+! 1:11: 'sealed' is not allowed here
+
+< class A { void f ( ) throws permits
+! 1:36: reached end of file while parsing
+
+< void main ( ) { x = new yield [ ] ;
+! 1:35: array dimension missing
+
+<"class A { var sealed sealed /* c */ "
+! 1:11: 'var' is not allowed here
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< permits
+< class
+<
+! 9:1: not a statement
+
+< class A { class sealed < T > { } yield
+! 1:17: 'sealed' not allowed here (...)
+
+< class A { void f ( ) { @ A sealed :: <
+! 1:28: 'sealed' is not allowed here
+
+< class A { void f ( ) { var :: new
+< // c
+! 1:24: not a statement
+
+< class
+< A
+< {
+< record
+< permits
+< [
+< ]
+< x
+< ;
+< }
+< // c
+! 5:1: 'permits' not allowed here (...)
+
+< class
+< A
+< {
+< {
+< @
+< A
+< var
+< yield
+< =
+< x
+< ->
+< 1
+< ,
+< (
+<
+! 13:2: <identifier> expected
+
+<"class A { void f ( ) { final record 0x "
+! 1:37: hexadecimal numbers must contain at least one hexadecimal digit
+
+<"class A { void f ( ) { finally /* c */ "
+! 1:40: reached end of file while parsing
+
+< class A { void f ( ) { finally a #
+< // c
+! 1:34: illegal character: '#'
+
+< interface I { enum E implements { X } }
+! 1:33: illegal start of type
+
+< void main ( ) { finally } { g ( ) ; } }
+! 1:25: illegal start of statement
+
+<"class A { void f ( ) { else new /* c */ "
+! 1:32: reached end of file while parsing
+
+< interface I { interface record < T > { }
+! 1:25: 'record' not allowed here (...)
+
+< class
+< A
+< {
+< @
+< ::
+< A
+< @
+< A
+< var
+< [
+< ]
+< f
+<"( /* c */ "
+! 4:2: <identifier> expected
+
+< class
+< A
+< {
+< F
+< x
+< =
+< (
+< )
+< ->
+< {
+< x
+< =
+< (
+< a
+< .
+< var
+< &
+<
+! 18:1: reached end of file while parsing
+
+< class
+< A
+< {
+< class
+< B
+< extends
+< var
+< implements
+<
+! 7:1: 'var' is not allowed here
+
+< class A { void f ( ) { permits < yield ''
+! 1:40: empty character literal
+
+< class A { void f ( ) { try { } catch
+< // c
+! 1:37: reached end of file while parsing
+
+< class A { void f ( ) { try { } finally ''
+! 1:40: empty character literal
+
+<"class A { { yield ( a ) ; record + var ; "
+! 1:34: not a statement
+
+<"import org.jspecify.annotations.Nullable; class A { B va\u00adr; }"
+!"1:53: expected token: 'va\u00adr'; generated var instead"
+
+<"import org.jspecify.annotations.Nullable; class A { va\u00adr x; }"
+! 1:53: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; record R(B x\u00ad[]) { }"
+! 1:56: legacy array notation not allowed on record components
+
+< import org.jspecify.annotations.Nullable; class A { @X int _; }
+! 1:60: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { in\u00adt x[]; }"
+!"1:53: expected token: 'in\u00adt'; generated int instead"
+
+< import org.jspecify.annotations.Nullable; class A { v\u0061r _; }
+! 1:53: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(B _ @A []) { }
+! 1:54: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; record R(va\u00adr va\u00adr) { }"
+! 1:52: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { @X in\u00adt var; }"
+!"1:56: expected token: 'in\u00adt'; generated int instead"
+
+<"import org.jspecify.annotations.Nullable; class A { @X va\u00adr x[]; }"
+! 1:56: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { var @A [] _; }
+! 1:63: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; record R(fin\u00adal B _) { }"
+! 1:52: record components cannot have modifiers
+
+<"import org.jspecify.annotations.Nullable; class A { final in\u00adt _; }"
+! 1:64: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { final va\u00adr _; }"
+! 1:59: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal B var; }"
+!"1:60: did not generate token \"fin\u00adal\""
+
+< import org.jspecify.annotations.Nullable; record R(int _ @A []) { }
+! 1:56: underscore not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { @X v\u0061r _; }
+! 1:56: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { @X var.B va\u00adr; }"
+!"1:56: expected token: 'va\u00adr'; generated var instead"
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal B va\u00adr; }"
+!"1:60: did not generate token \"fin\u00adal\""
+
+< import org.jspecify.annotations.Nullable; record R(v\u0061r var) { }
+! 1:52: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(var v\u0061r) { }
+! 1:52: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { @X fin\u001aal B x\u00ad; }"
+!"1:63: did not generate token \"fin\u001aal\""
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal var var; }"
+! 1:60: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal var.B x; }"
+!"1:60: did not generate token \"fin\u00adal\""
+
+<"import org.jspecify.annotations.Nullable; class A { var @A [] x\u00ad[]; }"
+! 1:53: 'var' is not allowed as an element type of an array
+
+<"import org.jspecify.annotations.Nullable; class A { @X fin\u001aal B var; }"
+!"1:63: did not generate token \"fin\u001aal\""
+
+<"import org.jspecify.annotations.Nullable; class A { @X fin\u001aal int x; }"
+!"1:63: did not generate token \"fin\u001aal\""
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal int va\u00adr; }"
+!"1:60: did not generate token \"fin\u00adal\""
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal in\u00adt x[]; }"
+!"1:60: did not generate token \"fin\u00adal\""
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal var<C> x; }"
+!"1:60: did not generate token \"fin\u00adal\""
+
+< import org.jspecify.annotations.Nullable; class A { final v\u0061r _; }
+! 1:59: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { var.B v\u0061r[]; }
+! 1:53: expected token: 'v\u0061r'; generated var instead
+
+<"import org.jspecify.annotations.Nullable; record R(fin\\u0061l B x\u00ad) { }"
+! 1:52: record components cannot have modifiers
+
+< import org.jspecify.annotations.Nullable; record R(var @A [] var[]) { }
+! 1:65: legacy array notation not allowed on record components
+
+<"import org.jspecify.annotations.Nullable; class A { @X fin\u001aal int var; }"
+!"1:63: did not generate token \"fin\u001aal\""
+
+<"import org.jspecify.annotations.Nullable; class A { @X var @A [] x\u00ad[]; }"
+! 1:56: 'var' is not allowed as an element type of an array
+
+<"import org.jspecify.annotations.Nullable; class A { fin\\u0061l B va\u00adr; }"
+! 1:64: did not generate token "fin\u0061l"
+
+<"import org.jspecify.annotations.Nullable; class A { fin\\u0061l va\u00adr _; }"
+! 1:64: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal B v\\u0061r; }"
+!"1:60: did not generate token \"fin\u00adal\""
+
+< import org.jspecify.annotations.Nullable; record R(fin\u0061l var _) { }
+! 1:52: record components cannot have modifiers
+
+< import org.jspecify.annotations.Nullable; record R(final v\u0061r x) { }
+! 1:52: record components cannot have modifiers
+
+< import org.jspecify.annotations.Nullable; record R(v\u0061r _ @A []) { }
+! 1:52: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { @X fin\u001aal var.B x\u00ad; }"
+!"1:63: did not generate token \"fin\u001aal\""
+
+< import org.jspecify.annotations.Nullable; class A { v\u0061r var @A []; }
+! 1:53: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(@X int v\u0061r[]) { }
+! 1:67: legacy array notation not allowed on record components
+
+< import org.jspecify.annotations.Nullable; record R(v\u0061r v\u0061r) { }
+! 1:52: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(var @A [] _ @A []) { }
+! 1:62: underscore not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { @X B v\u0061r @A []; }
+! 1:56: expected token: 'v\u0061r'; generated var instead
+
+<"import org.jspecify.annotations.Nullable; class A { fin\\u0061l in\u00adt var; }"
+! 1:64: did not generate token "fin\u0061l"
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal var v\\u0061r; }"
+! 1:60: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(fin\u0061l int _[]) { }
+! 1:52: record components cannot have modifiers
+
+< import org.jspecify.annotations.Nullable; class A { @X v\u0061r v\u0061r; }
+! 1:56: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { fin\\u0061l var<C> x\u00ad; }"
+! 1:64: did not generate token "fin\u0061l"
+
+< import org.jspecify.annotations.Nullable; class A { final var v\u0061r[]; }
+! 1:59: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { fin\u0061l v\u0061r _; }
+! 1:64: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { @Nullable int v\u0061r; }
+! 1:63: expected token: 'v\u0061r'; generated var instead
+
+<"import org.jspecify.annotations.Nullable; class A { @X fin\u001aal v\\u0061r var; }"
+! 1:63: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { fin\\u0061l v\\u0061r x\u00ad; }"
+! 1:64: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { final var.B va\u00adr @A []; }"
+!"1:59: expected token: 'va\u00adr'; generated var instead"
+
+< import org.jspecify.annotations.Nullable; record R(fin\u0061l v\u0061r _) { }
+! 1:52: record components cannot have modifiers
+
+< class A { Object o = (final // c
+< var @p.B  ... /
+! 2:14: <identifier> expected
+
+< class A { var
+! 1:11: reached end of file while parsing
+
+< class A { A // c
+! 1:12: reached end of file while parsing
+
+<"class A { final var "
+! 1:17: reached end of file while parsing
+
+< class A { var var; }
+! 1:11: 'var' is not allowed here
+
+< class A { A  ... x; }
+! 1:12: <identifier> expected
+
+< class A { var ... x; }
+! 1:11: 'var' is not allowed here
+
+< record R(@X int ... //
+! 1:20: reached end of file while parsing
+
+<"class A { A(@X var  @B "
+! 1:21: reached end of file while parsing
+
+< class A { int
+< ... var; }
+! 1:14: <identifier> expected
+
+< class A { void f() { var
+! 1:22: not a statement
+
+< class A { void f(var /* c *
+! 1:22: unclosed comment
+
+< record R(vars v\u0061r) { }
+! 1:10: expected token: 'v\u0061r'; generated var instead
+
+< record R(A // c
+< v\u0061r) { }
+! 1:10: expected token: 'v\u0061r'; generated var instead
+
+< class A { @X final
+< var<C> x; }
+! 1:12: expected token: '<'; generated x instead
+
+< class A { A @B [] // c
+< @B y; }
+! 2:1: illegal start of type
+
+< class A { Object o = (List<var
+! 1:31: reached end of file while parsing
+
+<"class A { void f() { for (var "
+! 1:27: not a statement
+
+< class A { void f() { for (var<
+! 1:31: reached end of file while parsing
+
+< class A { A(A @B [] /* c */ var
+! 1:32: reached end of file while parsing
+
+< class A { Object o = (var[] // c
+! 1:33: reached end of file while parsing
+
+< class A { A(int[] v\u0061r) { } }
+! 1:13: expected token: 'v\u0061r'; generated var instead
+
+< class A { Object o = (@X(a = "b",
+! 1:34: reached end of file while parsing
+
+<"class A { Object o = (var[] ...  "
+! 1:32: reached end of file while parsing
+
+< class A { void f() { for (v\u0061
+! 1:27: not a statement
+
+< class A { void f() { for (var var
+! 1:34: reached end of file while parsing
+
+<"class A { Object o = (var /* c */ "
+! 1:26: reached end of file while parsing
+
+<"class A { v\\u0061r /* c */ va\u00adr; }"
+! 1:11: 'var' is not allowed here
+
+< class A { void f() { for (var @B v
+! 1:31: illegal start of expression
+
+< record R(final // c
+<"va\u00adr va\u00adr) { }"
+! 1:10: record components cannot have modifiers
+
+< class A { final var // c
+<"var [][]; "
+! 1:17: 'var' is not allowed here
+
+< class A { void f() { for (@X final v\
+! 1:37: illegal character: '\'
+
+<"class A { A(@X final int[] va\u00adr) { } }"
+!"1:22: expected token: 'va\u00adr'; generated var instead"
+
+< class A { A.B ... /* c */ x // c
+< []; }
+! 1:14: <identifier> expected
+
+< class A { Object o = (var[] _) -> 1; }
+! 1:29: 'var' is not allowed as an element type of an array
+
+< class A { Object o = (final @X A.B var,
+! 1:40: reached end of file while parsing
+
+< class A { Object o = (var @B ... var) -
+! 1:38: -> expected
+
+<"class A { boolean b = o instanceof var "
+! 1:36: reached end of file while parsing
+
+<"class A { @X(a = \"b\", c = \"d\") va\u00adr x; }"
+! 1:32: 'var' is not allowed here
+
+< class A { A(final v\u0061r // c
+< y) { } }
+! 1:19: 'var' is not allowed here
+
+< class A { void f() { for (final var<C> _
+! 1:41: reached end of file while parsing
+
+< class A { void f(@X final var /* c */ @B
+! 1:39: reached end of file while parsing
+
+< class A { Object o = (@X var // c
+< ... var
+! 2:8: reached end of file while parsing
+
+<"class A { void f() { var va\u00adr [] = 1; } }"
+! 1:22: 'var' is not allowed as an element type of an array
+
+< class A { Object o = (@X(a = "b", c = "d")
+! 1:43: reached end of file while parsing
+
+<"class A { Object o = (final v\\u0061r  var "
+! 1:42: reached end of file while parsing
+
+< class A { Object o = (int[] x // c
+< [][]) -
+! 2:6: -> expected
+
+< class A { Object o = (var[] @B @C // c
+< ...
+! 2:4: reached end of file while parsing
+
+< class A { Object o = (final @X /* c */ var.
+! 1:44: reached end of file while parsing
+
+< class A { Object o = (int ...
+<"va\u00adr) -> 1; }"
+!"1:23: expected token: 'va\u00adr'; generated var instead"
+
+< class A { Object o = (var ... _ []) -> 1; }
+! 1:31: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { Object o = (var var [][]) -> 1; }
+! 1:27: 'var' is not allowed as an element type of an array
+
+< class A { Object o = (v\u0061r @B x) -> 1; }
+! 1:32: illegal start of expression
+
+<"class A { void f() { int @B va\u00adr [] = 1; } }"
+! 1:26: illegal start of expression
+
+<"class A { Object o = (va\u00adr // c"
+< @B x) -> 1; }
+! 2:1: illegal start of expression
+
+< class A { boolean b = o instanceof var.B y; }
+! 1:36: expected token: '.'; generated y instead
+
+< class A { @X(a = "b", c = "d")  var _ @A []; }
+! 1:33: 'var' is not allowed here
+
+< class A { A(final @X /* c */ A v\u0061r) { } }
+! 1:30: expected token: 'v\u0061r'; generated var instead
+
+<"class A { Object o = (v\\u0061r @B @C ... /* c "
+! 1:42: unclosed comment
+
+< class A { boolean b = o instanceof var  ... va
+! 1:36: 'var' is not allowed here

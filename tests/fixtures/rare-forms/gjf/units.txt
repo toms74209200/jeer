@@ -1,0 +1,3135 @@
+# Packages, modules, top level members and files without a declaration
+
+< return . 1
+! 1:8: illegal start of expression
+
+< = ,
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< <T> permits yield #
+! 1:19: illegal character: '#'
+
+< , - #
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< - [ ,
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< . - -
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< :: ::
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< [ . 1
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< _ < _
+! 1:1: underscore not allowed here
+
+< new {
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< ( :: (
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"; _ ? "
+! 1:3: underscore not allowed here
+
+< { :: <
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< ; , ? #
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< ; - _ #
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< ; ? < #
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< ; new _
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< @ non if
+! 1:9: reached end of file while parsing
+
+< open ? ;
+! 1:6: expected 'module'
+
+< this - .
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< ; . var #
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< final , )
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< final - ?
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< open if @
+! 1:6: expected 'module'
+
+< ) assert a
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"; > class "
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< ; ] public
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< @ _ module
+! 1:3: underscore not allowed here
+
+< final :: >
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< import _ (
+! 1:8: underscore not allowed here
+
+< non < enum
+! 1:7: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< open "s" 1
+! 1:6: expected 'module'
+
+< open non _
+! 1:6: expected 'module'
+
+< public > -
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< return 1 (
+! 1:9: ';' expected
+
+< < assert if
+! 1:3: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< < permits _
+! 1:11: underscore not allowed here
+
+< default ( >
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< default ? ]
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< default [ ?
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< default } {
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< open _ enum
+! 1:6: expected 'module'
+
+<"public , > "
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< public :: [
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< public _ if
+! 1:8: underscore not allowed here
+
+< return - ::
+! 1:10: illegal start of expression
+
+< return } if
+! 1:8: illegal start of expression
+
+< ; = import #
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< ; package if
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+<"; { package "
+! 1:3: class, interface, annotation type, enum, record, method or field expected
+
+< class enum ?
+! 1:7: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< enum yield -
+! 1:6: 'yield' not allowed here (...)
+
+< final "s" if
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< final _ void
+! 1:7: underscore not allowed here
+
+< final enum 1
+! 1:11: <identifier> expected
+
+< final new []
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< public ? { #
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< public [ < #
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< return var #
+! 1:12: illegal character: '#'
+
+~
+< < this record
+! 1:3: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+<  // ;
+<"@ X ( \"@\" ) \\uD83D/// -\ta"
+<
+! 2:13: illegal character: '\ud83d'
+
+< @
+<" "
+<
+< X ' (x-> """
+<   t ;
+<  """ )
+! 4:3: unclosed character literal
+
+< @
+< X ( ( B ) """
+< /** @deprecated */
+! 2:11: unclosed text block
+
+< /** {@link B} */@  X
+< //// a
+<
+< ( v =\u0078 -> 'c\uu0027)/** d */
+! 4:34: did not generate token "@"
+
+~
+< @ X \uu0028 ( \u0029 -> { yield 1 \u003b } )/*\u002a c */
+! 1:58: did not generate token "@"
+
+< /// a
+<"@ X ( v = \"@\" )/// -\ta"
+<
+! 2:27: did not generate token "@"
+
+<"@ a . B @ module private sealed '\u001a"
+! 1:33: unclosed character literal
+
+~
+<"\r"
+<"@\tsealed\\uD83D/***/"
+! 2:15: illegal character: '\ud83d'
+
+< @sealed "/// a
+< /// b
+<
+! 1:9: unclosed string literal
+
+< " @ A synchronized/***/
+! 1:1: unclosed string literal
+
+< /* c */é @ record/// a
+<
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< @
+< /
+<
+! 1:2: <identifier> expected
+
+<"\r"
+< /***/@ record package///
+<
+! 2:22: reached end of file while parsing
+
+< /// a
+< @ module final package
+! 2:16: modifier final not allowed here
+
+~
+<  /// {@link B}
+< @ record \uD83D abstract @ record @ A
+! 2:10: illegal character: '\ud83d'
+
+< /**/\u0040 X ( ( B )switch (
+< a){ case 1: if \uu0028 a
+< ///
+<
+<
+< ) ;
+< else g
+< /*\u002a c */
+< \u0028 /***/
+<")\f\\uu003b"
+< default :yield """
+<"\"\"\" ; }) sealed @ /// -\ta"
+<  X ({ }
+< // ;
+< ) `
+! 15:3: illegal character: '`'
+
+~
+<"\r"
+< /// a
+< /// b
+< @ X( v = ( ) -> \uu007b return \u003b })
+! 4:41: did not generate token "@"
+
+~
+< /** d
+<  * @see B
+<" */\\u0040 A ( b\r"
+<"\r"
+< = \uu0031 ) \uD83D
+<
+! 5:13: illegal character: '\ud83d'
+
+< /***/@ a . B module /*/***/
+<
+< x
+<
+! 3:2: reached end of file while parsing
+
+< @ open `
+! 1:8: illegal character: '`'
+
+< @open///
+<
+! 1:10: did not generate token "@"
+
+< // ;
+<"@ A( b ' =\t1 , c =  \"x\" ) static"
+! 2:8: unclosed character literal
+
+<  /** d */@X ( v
+< /** d */
+<
+< =
+< /// -/***/
+! 5:11: reached end of file while parsing
+
+< @ record/// a
+<
+! 1:15: did not generate token "@"
+
+< @ sealed/// a
+<
+! 1:15: did not generate token "@"
+
+<"@\r"
+< a/// {/// a
+<
+! 2:13: did not generate token "@"
+
+<  @ A ( b = 1 , c = "x" ) @ open import/// a
+<
+! 1:33: class, interface, annotation type, enum, record, method or field expected
+
+< /** d */@ //// a
+<
+< A @A ( b /// {@link B}
+<
+< = 1 , c = "x" ///
+<") @ X /// -\ta"
+<" (\tv= @B ( \"\"\""
+<"/// -\ta"
+<
+<  t ;
+<  """ )
+< )/** d
+<  * @see B
+<  */
+! 14:4: did not generate token "@"
+
+<
+<
+< /**/@/** d
+<"\r"
+<"\r"
+<
+! 3:6: unclosed comment
+
+<  /***/@ A #/* c */
+! 1:11: illegal character: '#'
+
+~
+< @ X ( v \uu003d { ( ) \u002d> { return \u003b } , new int [ ] { \u0031 , 'c' } } ) @ X \uu0028 g ( ( ) -> { \uu0079ield 1 ; } \uu002c x ? 1 \u003a 2 ) ) /** d
+<  * @see B
+<  */
+! 1:122: ';' expected
+
+<"/** d */@ record non\t"
+<
+! 1:18: reached end of file while parsing
+
+< /// a
+< @ a . /////// a
+<
+! 2:6: reached end of file while parsing
+
+~
+<
+<
+<"/***/@/***/ A\r"
+< @ \u006fp\u0065n @ /// a
+< /// b
+<
+<
+<"X (\fv = /** d */( /* c */ B) ( ) ->"
+< {/// a
+<
+< \u003b } )/* a
+<    b */
+! 12:8: did not generate token "@"
+
+<
+<
+< @ X ( { } ) class/**/
+! 3:18: reached end of file while parsing
+
+< /// a
+< /// b
+<"@ ] record "
+! 3:2: <identifier> expected
+
+<
+< /** d
+<  * @see B
+<  */final @ record ''/** @deprecated */
+! 4:19: empty character literal
+
+~
+< @
+< A () @
+<"X\r( switch ("
+<"/** {@link B} */a/* c */ )/// -\ta"
+<" {\rcase /*\\u002a c */"
+<
+< 1 -> ( a ) ;
+<"/** @deprecated */default->{ yield\r"
+<"\r"
+< 1 ; } } ) \uD83D/***/
+! 10:11: illegal character: '\ud83d'
+
+< // c
+< ''@ A/// {@link B}
+<
+! 2:1: empty character literal
+
+< // c
+< @ é
+< /***/
+<"package1 "
+! 4:1: reached end of file while parsing
+
+< // c
+<"@ X (\r"
+< v = ... 'c')
+<
+! 3:5: illegal start of expression
+
+<"\r"
+< @ A final ]/*\u002a c */
+! 2:11: class, interface, annotation type, enum, record, method or field expected
+
+<  /** d
+<  * @see B
+<" */@ record @module strictfp protected ->\u001a"
+! 3:40: class, interface, annotation type, enum, record, method or field expected
+
+<"\r"
+<"@ record final protected\u001a"
+! 2:25: did not generate token "@"
+
+~
+< @ \u0058 \u0028 switch ( a ) { case 1 : clas\u0073 D { \uu003b int \u0077 ; } default : yield "\n" ; } ) protected synchronized
+<
+! 1:74: ';' expected
+
+<  // ;
+< @ module package \u0040
+! 2:17: <identifier> expected
+
+<"\r"
+< @X (
+< // ;
+<" new/// -\ta"
+<
+<
+< int [
+< ///
+<  ]
+< /** @deprecated */{1,
+<"@B/*\\u002a c */} ) protected@ A (/// "
+<
+! 11:16: illegal start of expression
+
+<"\r"
+< @ open native 1_/* a
+<    b */
+! 2:16: illegal underscore
+
+< /// a
+< @ X
+< // ;
+<
+<
+< ( new int []
+< /** d
+<  * @see B
+<  */ { 1 , """
+<  /** d
+<  * @see B
+<  */t ;
+< /*\u002a c */
+< """ } ) transient /** {@link B} */ final
+<
+! 14:42: did not generate token "@"
+
+<"/***/@ A ( b = 1 , c = \"x\" ) ''\u001a"
+! 1:30: empty character literal
+
+<"@ sealed @ X(/// -\ta"
+<
+<
+< x /** d
+<  * @see B
+<  */
+<
+< ?
+< /// a
+< /// b
+<
+<"1 : 2)\r"
+! 12:8: did not generate token "@"
+
+< // c
+<"package a ;\r\\u0040 X"
+< /** {@link B} */ ( '\u0063\u0027/** d */
+<
+<")\r"
+! 7:1: reached end of file while parsing
+
+<
+<
+< \u0040 X ( n\u0065\u0077 int \u005b ] { ] 1 , ( \u0061 \uu0029 } )/**/
+! 3:41: illegal start of expression
+
+< // ;
+< \u0040 X ( { - \uu0031\uu004c , \uu0078 ? 1 \u003a \uu0032 } )// ;
+<
+! 2:68: did not generate token "\"
+
+<
+<
+< /* c */@ X ( v = A  ::
+< // c
+<" b )\t"
+<
+! 5:10: did not generate token "@"
+
+< /// {@link B}
+< @ sealed )/* a
+<    b */
+! 2:10: class, interface, annotation type, enum, record, method or field expected
+
+<
+< /// {@link B}
+< @ record sealed package a . b ; import a . B ;/// {@link B}
+<
+! 3:10: class, interface, annotation type, enum, record, method or field expected
+
+<"/* x @ X ( v = g ( - 1L , 'c' ) )\r"
+<"\r"
+<
+! 1:1: unclosed comment
+
+< /// a
+< /// b
+< @ A ::/** d
+<  * @see B
+<  */
+! 3:5: class, interface, annotation type, enum, record, method or field expected
+
+< /* a
+<    b */@
+< package1// ;
+<  strictfp `
+<
+! 4:11: illegal character: '`'
+
+< //*
+> // *
+
+< // c
+< #
+! 2:1: illegal character: '#'
+
+< /** doc */#
+! 1:11: illegal character: '#'
+
+~
+< import java.util.List;
+<
+< module opens..open { requires static transitive transitives; exports opens;
+< }
+! 3:14: illegal '.'
+
+< module provides.opens
+! 1:22: reached end of file while parsing
+
+< /"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< /*}
+! 1:1: unclosed comment
+
+<"open "
+! 1:6: reached end of file while parsing
+
+< module"
+! 1:7: unclosed string literal
+
+< import/*
+! 1:7: unclosed comment
+
+< module int
+! 1:7: <identifier> expected
+
+< /** doc */"
+! 1:11: unclosed string literal
+
+< import java}
+! 1:12: '.' expected
+
+< open a b
+< {
+< }
+! 1:6: expected 'module'
+
+< module with/*
+! 1:12: unclosed comment
+
+< import a.B;int
+! 1:12: class, interface, annotation type, enum, record, method or field expected
+
+< import a.B;
+< import static c.D.e;
+< @A @B(x = 2 module java.requires { }
+! 3:12: ')' expected
+
+<"module a { // t "
+! 1:11: reached end of file while parsing
+
+< /** doc */
+< module
+! 2:7: reached end of file while parsing
+
+< @A open module /}
+! 1:15: <identifier> expected
+
+< module module  }
+<
+! 1:14: '{' expected
+
+< @Deprecated module
+! 1:19: reached end of file while parsing
+
+< module requires.static.provides { // t
+< requires transitive static exports;
+< }
+! 1:17: <identifier> expected
+
+< module transitive {
+! 1:20: reached end of file while parsing
+
+<"module with { opens "
+! 1:20: reached end of file while parsing
+
+< // c
+< module /** d int
+! 2:8: unclosed comment
+
+< / .** doc */
+< @A @B(x = 2) open module uses.open { opens open; exports opens. java;
+< }
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< // c
+<"@A @B(x = 2) open "
+! 2:19: reached end of file while parsing
+
+< module /* c
+<  */ exports
+! 2:12: reached end of file while parsing
+
+< // c
+< module exports {int
+! 2:17: '}' expected
+
+< import a.B;  transitive {
+< }
+! 1:14: class, interface, annotation type, enum, record, method or field expected
+
+< import a.B; module exports.
+! 1:28: reached end of file while parsing
+
+< open module module uses {
+< }
+! 1:19: '{' expected
+
+< open module transitive ; {
+< }
+! 1:23: '{' expected
+
+< transitive transitive.to { }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.B;
+< import static c.D.}
+! 2:19: <identifier> expected
+
+< usesA(1)
+< open module requires { }
+! 1:7: illegal start of type
+
+< import a.B; module with { provides }
+! 1:35: <identifier> expected
+
+<"import a.B; open module\trequires int"
+! 1:33: '{' expected
+
+< module java { requires transitive; }
+! 1:24: expected token: ';'; generated transitive instead
+
+< @A(1)
+< module java.transitive // c
+< int
+! 2:23: '{' expected
+
+<"module transitive { uses exports; uses "
+! 1:39: reached end of file while parsing
+
+<"module a { requires\tstatic"
+< transitive;
+< }
+! 2:1: expected token: ';'; generated transitive instead
+
+< /** doc */
+< @Deprecatedtomodule module { }
+! 2:27: <identifier> expected
+
+< // c
+< module prov\u0069des { opens uses; }
+! 2:8: expected token: 'prov\u0069des'; generated provides instead
+
+< module . transitive { requires module
+< ;
+< }
+! 1:7: <identifier> expected
+
+< module exports { requires static static "
+! 1:34: repeated modifier
+
+< import a.B; @Abmodule b { requires open;
+< }
+! 1:23: class, interface, annotation type, enum, record, method or field expected
+
+< /** doc */
+< @Deprecated open module to {
+< int
+! 2:29: '}' expected
+
+< import a.B; module module.ex\u0070orts {
+< }
+<
+! 1:20: expected token: 'ex\u0070orts'; generated exports instead
+
+< open module to.provides.module { }transitive
+! 1:35: <end of input> expected
+
+< @A module with
+<
+<"{ requires static transitive "
+! 3:29: reached end of file while parsing
+
+< module b { requires transitive static b;  ;}
+<
+! 1:41: '}' expected
+
+< @A open module java.transitive { // t
+<"requires "
+! 2:9: reached end of file while parsing
+
+< import java.util open.List;
+<
+< open module b {
+< }
+<
+! 1:17: ';' expected
+
+< import java.util.List;
+<
+< @A(1)
+< module static {
+< }
+! 4:7: <identifier> expected
+
+< module transitive { requires static static b; }
+! 1:37: repeated modifier
+
+< @Deprecated module open { opens a to with; }
+< int
+! 1:45: <end of input> expected
+
+< module
+<
+< java { requires static static module; }
+<
+! 3:24: repeated modifier
+
+< @A @B(x = 2) open module // c
+< uses.transitive int
+! 2:16: '{' expected
+
+< package  _ class A { }
+! 1:10: underscore not allowed here
+
+< @X transient
+< package   ; class A { }
+! 2:1: modifier transient not allowed here
+
+~
+< @X // c
+<" /* c */ \ta..b\\u003b"
+< package b;
+<
+! 2:19: illegal '.'
+
+<"class\tpackage  ;"
+<
+! 1:6: <identifier> expected
+
+< @interface  package
+! 1:11: <identifier> expected
+
+~
+< @X() /* c */ @X
+<
+<"@X({1, 2})\tpackage\u00ad a..b;"
+< module m { }
+<
+! 3:28: illegal '.'
+
+<"package\t"
+< @X class A { }
+<
+! 1:8: <identifier> expected
+
+<"@interface\t\t.a;"
+< class A { }
+<
+! 1:11: <identifier> expected
+
+< enum  package
+<
+< a. b
+< package b;
+<
+! 1:5: <identifier> expected
+
+~
+< // c
+< package a..b\u003b
+< ;
+< class A { }
+! 2:11: illegal '.'
+
+<"@X(D.class)\tpackage\u00ad  _"
+< @X class A { }
+<
+! 1:27: underscore not allowed here
+
+< @Y
+< @X
+<"import\tpackage"
+<
+< a.class;
+< class A { }
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+<
+<
+< package _
+<
+<
+<
+< import static a.B.c;
+< class A {}
+! 3:9: underscore not allowed here
+
+< /** doc */
+< @\u0058 package a.class
+< import a.D;
+<
+! 2:19: <identifier> expected
+
+< // c
+< @a.B
+<
+<"default  package\t1\\u003b"
+< class A { }
+<
+! 4:10: modifier default not allowed here
+
+< @X /
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+<"\ta.;"
+<
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+~
+<"@X(1) /* c */ @X /* c */\tpackage a..b;"
+< class A { }
+<
+! 1:43: illegal '.'
+
+< package
+<
+< import a.D;
+< import a.C;
+<
+< class A { D d; }
+<
+! 1:8: <identifier> expected
+
+<";@ @  "
+! 1:3: <identifier> expected
+
+< @X  a;
+! 1:5: class, interface, annotation type, enum, record, method or field expected
+
+< ;@\u005
+! 1:8: illegal unicode escape
+
+<
+<
+< @ X
+<"@interface\tnon-sealed  package  a.;"
+< module m { }
+<
+! 4:20: '{' expected
+
+< /// md
+< p
+! 2:1: reached end of file while parsing
+
+< /* c */ @
+! 1:10: reached end of file while parsing
+
+< @ package
+! 1:2: <identifier> expected
+
+< package _;
+! 1:9: underscore not allowed here
+
+< /// md
+<  1;
+<
+! 2:2: class, interface, annotation type, enum, record, method or field expected
+
+< record /* c
+! 1:8: unclosed comment
+
+< package a._;
+! 1:11: underscore not allowed here
+
+< // c
+< package
+<
+! 2:8: reached end of file while parsing
+
+< ;@Y
+< package
+< ;
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< @X
+< package ; ;
+! 2:8: <identifier> expected
+
+~
+<"@X(a = 1, b = \"s\")\t@a.B\t@X // c"
+<"\t@X\u00ad\tpackage  a..b;"
+< void main() { }
+<
+! 2:28: illegal '.'
+
+< @X  @X(D.class)
+! 1:16: did not generate token "@"
+
+< @X(a = 1, b = "
+! 1:15: unclosed string literal
+
+<
+<
+< package
+<
+< a.B /
+! 5:4: ';' expected
+
+< ;pack\u0061ge _;
+! 1:2: class, interface, annotation type, enum, record, method or field expected
+
+<";package\ta.enum;"
+! 1:2: class, interface, annotation type, enum, record, method or field expected
+
+< @X(1)
+<"package\u00ad 1"
+! 2:9: <identifier> expected
+
+< @X(1) package
+< 1;
+! 1:14: <identifier> expected
+
+< package
+<
+< a.enum;
+! 3:3: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< // c
+< @X package
+< a
+! 3:2: reached end of file while parsing
+
+< /// md
+<"@X\u00ad\tprivate /* c */ var pack\\u0061ge a.b.c;;"
+< /** doc */
+< class A { }
+! 2:25: class, interface, annotation type, enum, record, method or field expected
+
+< ;@X()
+< package  a.
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< @X(1) package
+< a.;
+! 2:3: <identifier> expected
+
+<"@X\u00ad package"
+< ;
+< @X
+<
+! 1:12: <identifier> expected
+
+<"@Y  package\u00ad\ta._;"
+! 1:19: underscore not allowed here
+
+<" /* c */ a\u00ad.b;"
+< @X
+<
+! 1:10: class, interface, annotation type, enum, record, method or field expected
+
+< /** @deprecated */
+<"@X\u00ad var"
+<
+< package
+<
+< a._;
+<
+<
+<
+< import static a.B.c;
+< class A {}
+! 2:5: class, interface, annotation type, enum, record, method or field expected
+
+< @X(1)
+<
+< @ X /* c */
+! 3:12: did not generate token "@"
+
+<"@X(D.class) "
+< a. b;
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< // c
+<"var\t@"
+<"  a\u00ad.b;"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< ;package a\u002eb;
+<
+! 1:2: class, interface, annotation type, enum, record, method or field expected
+
+< @a.B /* c */ pack\u
+! 1:20: illegal unicode escape
+
+< package /* c */ 1;
+<
+! 1:8: <identifier> expected
+
+<
+<
+< static
+<
+< package a;
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+<"import static a.B.c; module m { requires a \"\"\"a ;\t} "
+! 1:47: illegal text block open delimiter sequence, missing line terminator
+
+< module m { /* c
+<  */ requires static a .
+<     b ; ` }
+<
+! 3:9: illegal character: '`'
+
+<"module m { requires\t'ab' "
+! 1:25: unclosed character literal
+
+< module m { "x requires static static a .
+< transitive // c
+<"; } "
+! 1:12: unclosed string literal
+
+<"module /* c */ m { requires /* c */ ' transitive transitive .\ta ; }"
+! 1:37: unclosed character literal
+
+<"module m { 'ab' opens transitive ; } "
+! 1:12: unclosed character literal
+
+<"module a.b { \"x requires static a ;\t}"
+<
+! 1:14: unclosed string literal
+
+<"module a.b { requires static\t\"\\q\" static ; }"
+! 1:35: illegal escape character
+
+<"module  m { requires transitive static ` a ; } "
+! 1:40: illegal character: '`'
+
+<"module transitive { /* c */ requires assert static static static\ta ; requires transitive ; }"
+<
+! 1:38: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< import a.B; @A module m { requires _ static a ; }
+<
+! 1:36: underscore not allowed here
+
+< @A(1) // c
+<"@B module transitive { requires a ; } ` "
+! 2:39: illegal character: '`'
+
+<"/** d */ module m { requires sta\u00adtic trans\\u0069tive `"
+! 1:54: illegal character: '`'
+
+< import static a.B.c; module m { requires ` static a ; }
+! 1:42: illegal character: '`'
+
+< module m { /* c
+<" */ requires static a . transitive ` ; } "
+! 2:36: illegal character: '`'
+
+<"import\ta.B; open module transitive { requires static a . ` transitive ;"
+<"requires sta\\u0074ic static a ; } "
+! 1:59: illegal character: '`'
+
+<"@A open module a.b { requires transitive /** d */ `` a . b ; } "
+! 1:51: illegal character: '`'
+
+< module m { 0x
+! 1:12: hexadecimal numbers must contain at least one hexadecimal digit
+
+< module m { "\q"
+! 1:14: illegal escape character
+
+< import
+< a.B; module m { requires static a ; # requires transitive a . b ; }
+! 2:37: illegal character: '#'
+
+< import a.B; open module transitive { requires
+<     transitive ; /* c
+<" */ ` "
+! 3:5: illegal character: '`'
+
+< module m
+<
+< { \u00zz
+! 3:7: illegal unicode escape
+
+< @A module a.b { """a
+! 1:20: illegal text block open delimiter sequence, missing line terminator
+
+< module transitive { '
+<
+! 1:21: illegal line end in character literal
+
+<"module m { opens\t, ; }"
+<
+! 1:17: <identifier> expected
+
+< import // c
+< a.B; @A module m { requires """a transitive transitive  a . transitive ; }
+<
+! 2:32: illegal text block open delimiter sequence, missing line terminator
+
+<"module m { requires ; } "
+! 1:20: <identifier> expected
+
+< /** d */ module a.b { requires ` // c
+< static static a ; requires static static static
+<
+<"; } "
+! 1:32: illegal character: '`'
+
+< module m { uses static ; }
+! 1:16: <identifier> expected
+
+<"module a.b { provides a 1_ "
+! 1:26: illegal underscore
+
+< module m { exports
+<
+< a ; 09
+<
+! 3:4: '}' expected
+
+< module m { requires static
+<
+! 1:27: reached end of file while parsing
+
+< @A(1) @B module a.b { requires static 'ab' static static transitive transitive . /* c */ a ; }
+<
+! 1:39: unclosed character literal
+
+<"@A(1) @B module m /** d */ {  "
+! 1:29: reached end of file while parsing
+
+<"import a.B; open module m { ' "
+! 1:29: unclosed character literal
+
+<"module m /* c */ { requires 1_ "
+! 1:30: illegal underscore
+
+<"module m { requires static ;\t}"
+<
+! 1:27: <identifier> expected
+
+< module
+<
+< transitive /* c */ { 09
+<
+! 3:21: '}' expected
+
+< module m { requires _ a ;
+<"    } "
+! 1:21: underscore not allowed here
+
+< module a.b { class exports a
+<"; } "
+! 1:13: '}' expected
+
+< @A module m { provides a with b ; `
+! 1:35: illegal character: '`'
+
+< @A module m { requires transitive ;
+<
+! 1:36: reached end of file while parsing
+
+< @A(1) @B open module m { requires ``
+! 1:35: illegal character: '`'
+
+<"import\ta.B; @A module m  { /** d */ "
+! 1:28: reached end of file while parsing
+
+<"module m { requires static static ' "
+! 1:28: repeated modifier
+
+<"open module\tm { requires static ; } "
+! 1:36: <identifier> expected
+
+<"module a.b { ; transitive\tstatic ; }"
+<
+! 1:13: '}' expected
+
+< module a.b { opens transitive 09 ; }
+<
+! 1:30: ';' expected
+
+< module m { exports a transitive  ; }
+<
+! 1:21: ';' expected
+
+< module m { requires a ; } /* c
+<  */ 09
+! 1:26: <end of input> expected
+
+< module m { requires sta\u0074ic a ; }
+! 1:33: did not generate token "sta\u0074ic"
+
+< module transitive { requires // c
+< 09
+<
+! 1:29: <identifier> expected
+
+< @A(1) @B  module a.b { requires a "\q"
+! 1:37: illegal escape character
+
+< module m { requires static stati\u0063
+! 1:28: repeated modifier
+
+< @A open module m { exports 99999999999
+<
+! 1:27: <identifier> expected
+
+< module a.b /* c
+<" */ { requires a ; } a "
+! 2:21: <end of input> expected
+
+< module transitive { 1_ uses static ; }
+<
+! 1:22: illegal underscore
+
+< @A module m { requires \u00zz static ; }
+! 1:28: illegal unicode escape
+
+<"module a.b { requires transitive @A ; } "
+! 1:33: <identifier> expected
+
+<"@A module a.b { provides a with b ; } 09 "
+! 1:38: <end of input> expected
+
+< #
+<
+! 1:1: illegal character: '#'
+
+<
+<"\t\f"
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+<";\f"
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"\f;;"
+<
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+<"@A()\r"
+<
+! 2:6: did not generate token "@"
+
+<"\f//"
+<"\f\f \t"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+<
+<
+< /* c */
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+< // c;
+<" "
+<
+<"}\r"
+<
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+< package a;
+<
+<
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<" /* c */\r"
+<" "
+<
+< }
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+< /// {@link B}
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<";;\f\r"
+<
+<";\f; ;"
+< final
+<
+! 5:1: reached end of file while parsing
+
+<"\r/**/"
+<
+<"/** d */  "
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+< int x; // c;
+<"\t\r"
+<
+< "
+<
+! 5:1: unclosed string literal
+
+<   ;
+<"@A package a; "
+<
+<
+! 2:4: class, interface, annotation type, enum, record, method or field expected
+
+< module m { }
+<
+<
+<
+<
+<"\r;;"
+<
+! 1:13: <end of input> expected
+
+<
+<"import a.*;\r"
+<
+<
+<"; ;\r#"
+<
+<
+! 5:4: illegal character: '#'
+
+< enum E { X; }
+<
+<
+< /***/
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+<"/** d */ "
+< // c
+<
+< /// a
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"\r//"
+<"\r/**/"
+< /// {@link B}
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+<"/* c */\f/* c */"
+<
+< //
+<
+<
+<
+<"\f"
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"import a.C;\tmodule m { };"
+<
+<
+! 1:29: <end of input> expected
+
+<
+<
+<
+< /// a
+<
+< /// a
+<" "
+< // c;
+<
+< //
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<  import a.*;
+< /// a
+<"  ;; "
+<"\f"
+<"\f"
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+< package a.b;
+<  /**/
+< // c;
+<"\f;"
+<
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"package a.b;\r"
+<"/* c */\r"
+<"\r\f "
+<
+<
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"\t@A() module m { } "
+< ; ;
+<"\f ;;"
+<
+<
+! 1:26: <end of input> expected
+
+<
+<"\r"
+< /* a
+<    b */
+< //
+<" /***/\r"
+<"\f\r\r"
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+< import a.B;
+<"\f"
+< /// {@link B}
+<
+<" "
+<
+<";\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<" "
+< ;
+<"import a.C;\t"
+<"import a.B;\r"
+<
+< //
+<" "
+! 2:1: extraneous semicolon
+
+< module m { }
+<
+<
+<
+<" "
+<
+<"/** d */\t; ; "
+< ;
+<
+! 1:13: <end of input> expected
+
+<" "
+< /**/
+< /* a
+<"   b */\t\r"
+<"/***/\r"
+<
+<
+<
+<"\t\f"
+<
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+< ;  /** d */
+<"package a.b;  ; ;;;\r\f\f  "
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+<
+< ;//
+< import a.C;
+<
+<
+< /**/
+<
+<
+<" "
+<"\t"
+< /// a
+<" "
+! 2:1: extraneous semicolon
+
+<"\f// c;"
+<"\f/** d */"
+< /** d */
+<
+<"\r  "
+< // c;
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<" /* c */ "
+<"/***/\tstatic { }"
+<
+<"/** d */\r\r"
+! 2:16: class, interface, annotation type, enum, record, method or field expected
+
+~
+<"import a.*;  "
+<"\r"
+<"/* c */import module m; "
+<"\t"
+< @A int x = 1;
+< /** d
+<  * e */
+<"@A int x = 1;\r// c"
+<"\r"
+< //
+<"\tint x;"
+<"  ; ;\f// c"
+<
+< ;
+<
+<
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+<" "
+< /** d */
+<
+<
+< /// {@link B}
+<" "
+< /** d */
+<"\f "
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"\r"
+< // c;
+<
+<
+<
+<
+<"\f  /** d */\r/* a"
+<    b */
+<"\f "
+<
+<
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+< void main() { }
+< void main() { }
+<
+<
+< // c
+<"\r"
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+< package a; // c;
+<
+<
+<
+<
+<
+< int x;
+<"\r/* a"
+<"   b */ "
+<
+! 1:1: compact source file should not have package declaration
+
+<  /* c */
+< /***/
+< /** d */ // c;
+<" "
+< /// a
+<
+< final
+<
+! 8:1: reached end of file while parsing
+
+< class C { int x;; }
+<"\t/** d */  /**/"
+< @A public
+<
+! 4:1: reached end of file while parsing
+
+<"\timport a.C;  ; @A() module m { }"
+<
+<"\r"
+<"\f;;\f/**/ "
+<
+! 1:22: extraneous semicolon
+
+<"import a.B;\t// c"
+<"\t\f"
+< @A() module m { }
+<"/* c */\f"
+<
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+< @A() module m { }
+< /* a
+<"   b */\r"
+< ;
+<
+<
+<
+< // c
+<" "
+< // c
+<
+<
+! 2:18: <end of input> expected
+
+<
+<"module m { }\t"
+<
+<
+< // c;
+<
+< /** d */
+<"\t"
+<
+<
+<
+<
+< ; ;
+<
+<
+< // c
+<
+<
+<
+<
+! 2:13: <end of input> expected
+
+< import module m;
+< /** d
+<" * e */ "
+< int x;
+<
+<
+<"\f;; /// a"
+<"\f"
+<
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"import a.C; /***/\f\fimport static a.B.c;"
+<
+<
+<
+< /// a
+<"\r"
+<"} "
+<
+! 7:1: class, interface, annotation type, enum, record, method or field expected
+
+< @A package a;
+<
+<
+<"static { }\f/// {@link B}"
+<
+< /**/  // c;
+<
+<
+! 4:8: class, interface, enum, or record expected
+
+< import a.*;  import a.B;
+< // c;
+<"\f; "
+< import module m;
+<
+<
+<
+<
+! 3:2: extraneous semicolon
+
+<
+< /** d */
+<"import static a.B.c;\r"
+< ;
+<"import static a.B.c;   "
+<
+! 4:1: extraneous semicolon
+
+<"\f"
+< /**/
+<"package a;\r/// a"
+<
+< @A int x = 1;
+< /** d */
+< /// a
+<"  "
+<
+<
+<
+! 3:1: compact source file should not have package declaration
+
+<  import a.*;
+< import a.B;
+< /** d
+<  * e */
+< import a.*;
+< /**/
+<
+<"\r\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+< @A package a;
+< ;
+< /* c */
+< /***/
+<"int x;\f@A int x = 1;\r"
+<  ;;
+<"\r"
+<"\t"
+! 1:4: compact source file should not have package declaration
+
+~
+<"@A() @X(g(() -> { ; })) package a;\t/// {@link B}"
+<
+< import a.*;/**/
+< import module m;
+<"/* c */\f/***/\r"
+<"import module m; "
+<"\t// c;"
+<
+< enum E { X; };;
+< //
+<
+<"/**/ "
+<" "
+< //
+<
+<";;\r"
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+<"\r/// a"
+<
+<"  "
+< ;
+< import module m; // c;
+< import a.B;
+<
+<
+<
+<
+<"\r"
+<" "
+< /// a
+<"\r"
+! 4:1: extraneous semicolon
+
+<
+< //
+<
+<"/** d */\t"
+<
+<
+<
+< /** d
+<  * e */
+<
+<"\r"
+< /** d
+<" * e */\f//"
+<"\r"
+< //
+<"  /* c\t"
+! 16:3: unclosed comment
+
+~
+<"import module m;\t/**/ import a.*; // c"
+<
+< import module m;/// a
+<
+<"\t"
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+<"\t// c"
+<"\rpackage a.b;"
+< /* c */
+< ;;
+<"import a.B;  /** d */\r"
+<" "
+<
+<
+<"/***/  "
+! 4:1: extraneous semicolon
+
+~
+< import a.*;
+<"/** -\ta */"
+< import a.*;
+< ; /// {@link D}
+<
+< /// c
+<"public /// -\ta"
+< void f() {}
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+<"/// -\ta"
+<
+< class K {}
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+~
+<"/// -\ta"
+<"; /// -\ta"
+<"; "
+! error: cleanups modified comments (...)
+
+<"/// -\ta"
+< class L {}
+< ;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /* c */ ; module m {}
+<
+! 1:9: extraneous semicolon
+
+< ;
+< /* c */ module m {}
+<
+! 1:1: extraneous semicolon
+
+<"/// -\ta"
+<
+< import a.B;
+<"; "
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /* c */ ;@X module m {}
+<
+! 1:9: extraneous semicolon
+
+<"/// -\ta"
+< ; @X module m {}
+<
+! 2:1: extraneous semicolon
+
+<";/// -\ta"
+< final enum L { V }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< import a.C;
+< ;
+< @X module m {}
+<
+! 2:1: extraneous semicolon
+
+<"/// -\ta"
+< interface K {}
+< /// [D]
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"/// -\ta"
+< ;class N {
+< class Z {} }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< import a.B;
+<"/// -\ta"
+< import a.*;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /** {@link D} */
+< ;@X module m {}
+<
+! 2:1: extraneous semicolon
+
+~
+<"/// -\ta"
+< ;;
+< ;
+<"/// -\ta"
+< void f() {}
+<
+! error: cleanups modified comments (...)
+
+~
+< /// c
+<"; /// -\ta"
+<
+< int x = 1, y;
+< ;
+<
+! error: cleanups modified comments (...)
+
+<"/// -\ta"
+< int x;
+< class M {
+< int z; }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"; /// -\ta"
+< ;enum N { V }
+<"/// -\ta"
+< ;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+~
+<"/// -\ta"
+< ;
+<"/// -\ta"
+< interface L {}
+< ;
+<
+! error: cleanups modified comments (...)
+
+<"/// -\ta"
+< ;
+< interface L {}
+< ;
+< /// [E]
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /// {@link E}
+< ;
+< /* c */ module m {}
+<
+! 2:1: extraneous semicolon
+
+< /** c */
+<"/// -\ta"
+< final int x = 1, y;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /** c */ ;
+< import a.*;
+< import a.E;
+<"; "
+! 1:10: extraneous semicolon
+
+<"/// -\ta"
+<
+< package p;
+< /** {@link C} */
+<"; "
+! Range [4, 3) out of bounds for length 3 (...)
+
+~
+< /// {@link D}
+< ; /// {@link D}
+< ; // c
+<"; "
+! error: cleanups modified comments (...)
+
+< /* c */ ;
+< String[] h() { return null; }
+<
+! 1:9: extraneous semicolon
+
+< /* c */ package p;
+< /// {@link C}
+< int x;
+<
+! 1:9: compact source file should not have package declaration
+
+< /** c */ ;String[] h() { return null; }
+<
+! 1:10: extraneous semicolon
+
+< /// {@link E}
+< ; /** c */ @X module m {}
+<
+! 2:1: extraneous semicolon
+
+< import a.*;
+< ;
+< /** c */ open module m {}
+<
+! 2:1: extraneous semicolon
+
+< package p;
+<"/// -\ta"
+< ; interface M {}
+<"/**/ "
+! Range [4, 3) out of bounds for length 3 (...)
+
+~
+< /// {@link D}
+< ;
+<"/// -\ta"
+< @X @Y enum K { V }
+<
+! error: cleanups modified comments (...)
+
+< /** c */ ;
+< /** c */
+<"/// -\ta"
+< open module m {}
+<
+! 1:10: extraneous semicolon
+
+< import a.D;
+< import a.*;
+< ;
+< record M(int z) {}
+<
+! 3:1: extraneous semicolon
+
+~
+<"/// -\ta"
+< ;
+< /// [E]
+< ; final class L { ; int z; }
+<
+! error: cleanups modified comments (...)
+
+< // c
+< ; ;
+<"/// -\ta"
+< @X String[] h() { return null; }
+<
+! 2:1: extraneous semicolon
+
+<"/// -\ta"
+< ;
+<"@X /// -\ta"
+< <T> void g() {}
+< ;
+<"/** -\ta */"
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+~
+< import a.D;
+< /// {@link B}
+< ;
+< ; /// {@link D}
+<
+< /// c
+<
+! error: cleanups modified comments (...)
+
+<"/// -\ta"
+< import a.C;
+< import a.C;
+< /// {@link E}
+<
+< /// c
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< import a.B;
+<"/// -\ta"
+< ;
+< final /* c */ class L {}
+<"/* c */ "
+! Range [4, 3) out of bounds for length 3 (...)
+
+< package p;
+< import a.C;
+< ;
+< /* c */ ;
+< ;
+< // c
+< @X module m {}
+<
+! 3:1: extraneous semicolon
+
+~
+< /// {@link C}
+<
+< /// c
+< ; /// {@link B}
+<
+< /// c
+< public int x;
+<
+! error: cleanups modified comments (...)
+
+< import a.B;
+< import a.B;
+< ;
+< String[] h() { return null; }
+< ;
+<
+! 3:1: extraneous semicolon
+
+< /* c */ ;
+< import a.C;
+< import a.B;
+< ;
+< ;
+< /** c */ void f() {}
+<
+! 1:9: extraneous semicolon
+
+~
+< import a.C;
+< import a.*;
+< /** {@link E} */
+< import a.*;
+< /// c
+< ;
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+< package p;
+< import a.*;
+<"/// -\ta"
+< /** c */
+< ; record L(int z) {}
+<
+! 5:1: extraneous semicolon
+
+~
+<"/// -\ta"
+< ;;
+<"/// -\ta"
+< ; @X @Y class M { void f() {
+< class Z {} } }
+<
+! error: cleanups modified comments (...)
+
+< /* c */ ;final String[] h() { return null; }
+< /**/ void f() {}
+< ;
+<
+! 1:9: extraneous semicolon
+
+~
+< /// {@link D}
+<
+< /// c
+<"; ; /// -\ta"
+<
+< final void f() {}
+< /// {@link B}
+<
+! error: cleanups modified comments (...)
+
+<"/// -\ta"
+< import a.C;
+< import a.C;
+< // c
+< ;
+< /** {@link B} */
+<"; /* c */ ; "
+! Range [4, 3) out of bounds for length 3 (...)
+
+~
+<"/// -\ta"
+< import a.*;
+< import a.*;
+< ; ;
+< /** c */
+<"/// -\ta"
+< ; /// {@link C}
+<
+! error: cleanups modified comments (...)
+
+< ;/* c */ class M { void f() {
+< /** c */
+<"/// -\ta"
+< class Z {} } }
+< // c
+< ;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /// {@link B}
+< package p;
+< import a.E;
+< import a.B;
+< import a.D;
+< int x;
+< ;
+<
+! 2:1: compact source file should not have package declaration
+
+< import a.E;
+< /** {@link C} */
+< ; // c
+< import a.B;
+< final <T> void g() {}
+<
+! 3:1: extraneous semicolon
+
+~
+< import a.C;
+<"/// -\ta"
+< ;/// {@link C}
+< ; /**/ class K {
+< class Z {} }
+< /* c */ ;
+<
+! error: cleanups modified comments (...)
+
+< import a.C;
+<"/// -\ta"
+< import a.*;
+<"/// -\ta"
+< ;public String[] h() { return null; }
+<
+! 5:1: extraneous semicolon
+
+< import a.E;
+< import a.E;
+< ;/** c */
+<"/// -\ta"
+<"/// -\ta"
+<
+< class L {
+< int z; }
+< ;
+<"/* c */ "
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"/// -\ta"
+<
+< import a.*;
+< import a.B;
+< import a.*;
+< ;final String[] h() { return null; }
+<
+! 6:1: extraneous semicolon
+
+~
+< import a.C;
+< /**/ import a.D;
+< /** {@link D} */
+< ;/// {@link B}
+< ;
+<"/// -\ta"
+< int x;
+<"/** c */ "
+! error: cleanups modified comments (...)
+
+<"///\t$NON-NLS-1$  x"
+<"/* a///\t  \t<pre>"
+<"///\t\t@param x  y"
+<"///\t  -\ta"
+<"\t////~~~"
+<
+! 2:1: unclosed comment
+
+< /** */
+< /* a#
+<
+! 2:1: unclosed comment
+
+< ////a\
+< #
+<"///   \t\t a"
+<
+! 2:1: illegal character: '#'
+
+< #
+<
+<"\t"
+<"\u001a"
+! 1:1: illegal character: '#'
+
+<"\u001a"
+<"//+ \t a"
+<
+!"2:12: did not generate token \"\u001a\""
+
+< #
+<
+<
+<
+< \u001a
+! 1:1: illegal character: '#'
+
+<"  \t//{@snippet :"
+< ;
+<
+>"  \t// {@snippet :"
+
+< //*a  b
+< }
+<" /// + \t a"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< /**@param x  y*/ //|-|-|
+<
+> /**
+>  * @param x y
+>  */ // |-|-|
+
+<
+<"\t"
+< import p.N1;
+< import p.N2;
+< //# h  i
+< ////# h  i
+<"\t/// -\ta"
+<"\t///     {@code a"
+<"  \t//a\\"
+<
+<"\t"
+< //~~~
+> // # h  i
+> //// # h  i
+>"/// -\ta"
+> ///     {@code a
+>"  \t// a\\"
+>
+> // ~~~
+
+<"/* a  // 1.\ta"
+<"\f///\t  \tMOE: a  b"
+<"\f///\t  a"
+<"\f///\t~~~"
+<"\f///\t{@code a  b}"
+<
+! 1:1: unclosed comment
+
+< import p.N1;
+< import p.N2;
+<"//- \ta"
+<
+>"// - \ta"
+
+<"\u001a/// - a"
+<     //[N1]  a
+<"\t    /*** */"
+<
+!"3:21: did not generate token \"\u001a\""
+
+<
+<"\t"
+<"    /* "
+<  * a  b
+<  **/
+< #
+< class A {}
+<
+! 6:1: illegal character: '#'
+
+<";   ///\t <ul><li>a  b</ul>"
+<   //&amp;  x
+<
+> /// <ul>
+> ///   <li>a b</ul>
+>   // &amp;  x
+
+< /* a//// ~~~
+< ////  <p>a  b
+<"\t///a b"
+<"\t///# h  i"
+<
+! 1:1: unclosed comment
+
+<"///@see N2\u001a"
+<"\t///\t10. a  b"
+<"\t//\\u002f\t\t~~~"
+<"\t///\t\t`a  b`"
+<"\t///\t{@code a"
+<"///    \t- a"
+<   ////|-|-|
+<
+!"Line does not contain ///: \t//\\u002f\t\t~~~ (...)"
+
+< }
+< #
+<
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"/*a*/\u001a"
+!"1:7: did not generate token \"\u001a\""
+
+<"///  \t+ \t a"
+<" //1.\ta"
+<" "
+< }
+<" /* "
+<  a
+<   b
+< **/
+<"  ///  \t1.\ta"
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+<"\u001a //==="
+!"1:8: did not generate token \"\u001a\""
+
+~
+<"///   \t\u00e9  b"
+<" ;\f///    * a"
+<"\f///    \t{@link N1}  a"
+< //> q  r
+<
+! error: cleanups modified comments (...)
+
+< #
+<"\t//\u00e9  b"
+<
+! 1:1: illegal character: '#'
+
+< #
+<  /* a */
+! 1:1: illegal character: '#'
+
+< interface A { int f(); }
+<"  \t//* a */"
+<"\f/// a b"
+<"\f/// @param x  y"
+<
+> interface A {
+>   int f();
+> }
+>"  \t// * a */"
+>"\f/// a b"
+>  /// @param x  y
+
+<"\u001a"
+< /***/
+< /* a
+!"3:5: did not generate token \"\u001a\""
+
+< }
+<   ////```
+<"\u001a"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<
+<"\t"
+<"/// a \u001a  b"
+<"  "
+>"/// a \u001a b"
+
+<   ///     é  b
+<"\t///  @param x  y"
+<"\t///> q  r"
+<"\t///    + \t a"
+<"\t///    \t"
+<"\t///   - a"
+<"\t///      # h  i"
+<"\t///$NON-NLS-1$  x"
+< #
+< record A(int x) {}
+<
+! 9:1: illegal character: '#'
+
+<"\t/* a  ///     a\\u000a/// b  c"
+<   /// @param x  y
+<"  ///   \t=  a"
+<   ///  ---
+<"  ///  -\ta"
+< ///   `a  b`
+<"///   + \t a"
+< /// a|b
+<"/// 1.\ta"
+<"/// \t# h  "
+! 1:9: unclosed comment
+
+< ///  a  b
+< #
+< //<b>x<
+! 2:1: illegal character: '#'
+
+< }
+< @A package p;
+<
+<"\t"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"\f///* a */"
+< //* a */
+<
+>"\f/// * a */"
+> // * a */
+
+< enum A { X }
+< }
+<"//// "
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< ////=  a
+< ////a\u000a
+<
+! 2:13: did not generate token "\"
+
+< @X class A {}
+<  /**
+< mod
+! 2:2: unclosed comment
+
+< /// <b>x</b>  y
+< #
+<
+<
+<
+< }
+<
+! 2:1: illegal character: '#'
+
+<
+< /// a  b
+< /// a b
+< ///~~~
+<"\f////a|b"
+<"//\\u002f\t    - \ta"
+<"///\t<p>a  b"
+<"///\t * a */"
+< package p;
+<
+!"Line does not contain ///: //\\u002f\t    - \ta (...)"
+
+<
+<"\t"
+<"\t/// -\ta"
+< package p;
+< ;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"\u001a\t///|-|-|"
+< ///  10. a  b
+<
+!"2:15: did not generate token \"\u001a\""
+
+<"/* a///    \t`a  b`"
+< /\u002f/  @param x  y
+< /// $NON-NLS-1$  x
+<"///   \t- \ta"
+<"////  * a */\u001a"
+<   //a\
+<
+!"6:8: did not generate token \"\u001a\""
+
+<"\f/// \ta|b"
+<"\f//\\u002f  |-|-|"
+<
+!"Line does not contain ///: \f//\\u002f  |-|-| (...)"
+
+< ///    @return  z
+< }
+< int x;
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"/// + \t a\t"
+<"//\\u002f \t==="
+< #
+<
+! 3:1: illegal character: '#'
+
+~
+< /// a\
+< ;
+<"/// \t* a"
+<"/// \ta b"
+<
+! error: cleanups modified comments (...)
+
+< ////a|b
+< }
+<   /*
+<  * a  b
+<  */
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< }
+< module m { requires a; }
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< #
+<"///\t@see N2"
+<"///\t10. a  b"
+<"\f"
+! 1:1: illegal character: '#'
+
+< //* a
+<
+<"\t"
+<"  //\t a"
+<
+<   /// ```
+<
+> // * a
+>
+>"  //\t a"
+>
+>   /// ```
+>   /// ```
+
+<
+<"\t"
+<"////   \t{@code a"
+<
+<     /**
+<" "
+! 5:5: unclosed comment
+
+~
+<"\f///  \t|-|-|"
+<"; \f///  &amp;  x"
+<
+! error: cleanups modified comments (...)
+
+< import p.N1;
+< import p.N2;
+< \u001a
+<"\t////   ```\u001a"
+<"///   \t@see N2"
+<"/// \t==="
+<"///     -\ta"
+< /// {@link N1}  a
+<
+! 6:19: did not generate token "\"
+
+< int x;
+<"\f/// -\ta"
+<
+<
+<
+< class A {}
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< record A(int x) {}
+<"module m { "
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"  \t/*"
+<  * a  b
+<  */
+<"///\t\ta\\u000a"
+<
+! 4:25: did not generate token "\"
+
+< \u001a
+< import p.N1;
+< import p.N2;
+! 3:12: did not generate token "\"
+
+<"\\u002f//  \ta}"
+<"  \t/**a*/"
+<
+<
+<   //a
+<
+! 5:7: did not generate token "\"
+
+~
+< package p;
+< import a.C;
+<
+< /***/import a.C;
+<
+< @C open /** */ module m {/// {@link D}
+<
+<
+< /// Text.
+< ///
+< /// @serialField x B
+<
+<  exports x; }
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< // c
+<  /* {@link B} */
+< import static a.C.*; /** */
+< import p.D;
+<
+< import java.io.*;
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< /// {@link D}
+<
+< import java.io.*;
+< /***//// {@link B}
+<
+<
+< import a.D;
+< @X @D(1) open  module m { }
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< //// {@link D}
+< ;/// {@link D}
+<
+<
+! error: cleanups modified comments (...)
+
+< // c
+<  import a.B;
+<
+< ;// c
+<
+<  module m { uses a.C; }
+! 4:1: extraneous semicolon
+
+< /// Text.
+< ///
+< /// @serialField x B
+<
+< import a.B;
+< class A { }
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /// Text.
+< ///
+< /// @serialField x B
+<
+< import a . B ;
+< @C int x;
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+~
+< /**/ // {@link B}
+<  /** @deprecated {@link D} */
+< import static a.C.*;/** */ import a.D;
+<
+< import module java.base; @X
+<  open /**
+<  * @see B
+<  */
+< /// {@link D}
+<
+< /* c */
+<  module m.n { uses B; }
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+< /// Text.
+< ///
+< /// @serialField x D
+< import static a.X.B;
+<
+<"class A { "
+< int x; }
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+~
+< /// {@link D}
+< import module java.base;
+<
+< /**
+<  * @see B
+<  */
+<
+< import java.io.*;
+< import a.B;
+<
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+< /// Text.
+< ///
+< /// @serialField x C
+<
+< @C
+< package p;
+<
+< import a.B;
+< interface A { }
+< class E { void f() { } }
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /* c */
+< import java.io.*;
+< // c
+<
+< /** {@link B} */
+< /* c */
+< ;/**
+<  * @see D
+<  */
+<
+< @X @D(1) open  module m { }
+<
+! 7:1: extraneous semicolon
+
+< /// {@link B}
+< /// Text.
+< ///
+< /// @serialField x D
+<
+<
+< /// Text.
+< ///
+< /// @serialField x B
+< import static a.D.*;
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /// Text.
+< ///
+< /// @serialField x D
+<
+<
+< package p;
+<
+< import a.B;
+<
+<
+< @X open /** {@link B} */
+<  module m.n { }
+< /// [B]
+<
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+~
+< /***/
+<
+< @C
+< package p;import static a.X.B;
+<
+< /* {@link D} */
+< import a.B;/// a
+< /// {@link B}
+<
+<
+< final class A { void f() { } }
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+< /// {@link C}
+<
+<
+< /** {@link B} */
+< /// Text.
+< ///
+< /// @serialField x D
+<   module m.n { uses B; }
+< // c
+<
+< /** {@link D} */
+< /// a
+<" "
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+~
+< /** {@link C} */import a . B ;
+< /***//**
+<  * @see B
+<  */ import a.C; /// a
+<  /**
+<  * @see B
+<  */
+<
+< import a.D;class A { B b; }interface E { }
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+< @X package p;
+< import a.D;
+< import a.C;
+< /// {@link C}
+<  /// Text.
+< ///
+< /// @serialField x D
+<
+<
+< import a.B;
+<
+<"@X open "
+<  module m.n {/** */
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /* c */
+<
+< /** {@link D} */import java.lang.D;
+< import java.io.*;
+<
+< import a.D;
+<
+< /** *//// {@link C}
+<
+<
+< // {@link C}
+<
+< ;@X open  module m.n {}
+! 13:1: extraneous semicolon
+
+< /** @deprecated {@link D} *//// Text.
+< ///
+< /// @serialField x C
+<
+< /* c */
+<"package p; "
+< import java.lang.D;import a . B ;
+< // {@link C}
+<
+< /// {@link B}
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+~
+< /// {@link D}
+<
+< import a.D;
+< import a.D; /***//// {@link B}
+<
+<
+< /* {@link D} */import a.D;
+< /** {@link B} */@X @D(1) open  module m { uses a.C; }
+< /* {@link B} */
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+< /** {@link B} */
+<
+< /***/
+<
+< /***/import a.D;/// Text.
+< ///
+< /// @serialField x D
+<
+< @X @D(1) open /***/ module m {/// a
+<
+<  exports x; }
+< /** *//** @deprecated {@link B} */
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /// {@link B}
+< /// Text.
+< ///
+< /// @serialField x B
+<  package p;/// {@link B}
+< /** {@link C} */
+< import static a.X.D;@X  module m.n { requires a; }
+< /* {@link B} */
+< ///
+<
+< /***/
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+~
+< /** {@link D} */
+< /// Text.
+< ///
+< /// @serialField x B
+<
+< /** {@link C} */
+< import a.B;
+<
+< //// {@link C}
+<
+< import a.C;/// [D]
+<
+< /** @deprecated {@link B} */ @C  module m.n {}
+< /** */
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< /// a
+< /// {@link C}
+<
+<
+< //// {@link B}
+<  import static a.B.*;
+< /// a
+< /// {@link D}
+< /// {@link C}
+<  /* c */
+< import static a.D.*;
+<
+< import java.io.*;
+<
+< @X @D(1) open  module m {/** */// c
+<
+< }
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< import static a.D.*;
+< /**
+<  * @see B
+<  */ ///
+<
+<
+< /// {@link B}
+<
+< import a.C; //// {@link C}
+<  /// {@link B}
+<
+< import static a.B.*;open /// {@link C}
+< /** @deprecated {@link B} */ module m.n {}
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< /**
+<  * @see C
+<  */
+< import a.B;
+< /// {@link B}
+<
+< /* c */
+< // c
+<  import p.B;
+<
+< import a . C ;
+<
+<
+< final class A { C c; int y; }/// Text.
+< ///
+< /// @serialField x B
+< /// {@link D}
+<  // {@link D}
+< final class E { }
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< /** {@link D} */
+< /***/
+<
+< import a.B; /// {@link B}
+<
+< /// {@link D}
+< /* {@link B} */ import static a.D.*;/// a
+< /// {@link B}
+<
+<
+< /** {@link B} */
+<
+< @X/** @deprecated {@link B} */  module m { uses B; }
+< /// {@link B}
+<
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)
+
+~
+< /** @deprecated {@link C} */
+< @X
+<  package p; /** */ import module java.base;
+< /** @deprecated {@link D} */
+<
+< /// {@link C}
+<
+< import a.C;/* {@link C} */import module java.base;
+< /**/
+<  module m {
+< }
+< /***/
+< /// {@link B}
+<
+<
+! Imports not contiguous (perhaps a comment separates them?) (...)

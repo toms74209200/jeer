@@ -1,0 +1,2607 @@
+# Literals, text blocks and words written with unicode escapes
+
+~
+< class A { int x = ١; }
+! 1:19: illegal non-ASCII digit
+
+~
+< class A { int x = 𝟏; }
+! 1:19: illegal non-ASCII digit
+
+~
+< class A { int x = 1١; }
+! 1:20: illegal non-ASCII digit
+
+~
+< class A { int x = .５; }
+! 1:20: illegal non-ASCII digit
+
+~
+< class A { int x = 1.١; }
+! 1:21: illegal non-ASCII digit
+
+~
+< class A { int x = 1_١; }
+! 1:21: illegal non-ASCII digit
+
+~
+< class A { int x = 1e١; }
+! 1:21: illegal non-ASCII digit
+
+~
+< class A { int x = 0x１; }
+! 1:21: illegal non-ASCII digit
+
+~
+< class A { int x = 0xＦ; }
+! 1:21: illegal non-ASCII digit
+
+~
+< class A { int x = 0b１; }
+! 1:21: illegal non-ASCII digit
+
+~
+< class A { int x = ００４１; }
+! 1:19: illegal non-ASCII digit
+
+~
+< class A { char x = '\u００４１'; }
+> class A {
+>   char x = '\u００４１';
+> }
+
+<"enum E { A(\"\"\"\t\u00e9\\' \ud83d\ude00\"\\ \\\ud83d\ude00_"
+< """) }
+! 1:17: illegal text block open delimiter sequence, missing line terminator
+
+<"class A { void f() { g(\"1.\\377\"\", '\\u12\ud83d\ude00\t'); } }"
+! 1:40: illegal unicode escape
+
+<"\"\"\"\t"
+<
+< .
+< "😀1\😀
+<
+< """"
+! 4:6: illegal escape character
+
+<"class A { Object x = \"\"\"\t\\u12"
+<"  "
+< _
+<  /* c */ 0x_._f06p+37; }
+! 1:37: illegal unicode escape
+
+<"\"\t_/ \ud83d\ude00\""
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { '/\t\\\"' }"
+! 1:11: unclosed character literal
+
+< 'あ/\u0041'
+! 1:1: unclosed character literal
+
+< class A { void f() { g("""\n
+<   \""
+<"  "
+< b"
+<"\"\", '\t1'); } }"
+! 1:27: illegal text block open delimiter sequence, missing line terminator
+
+< ".😀ab😀"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object x = 0x____bp+3_
+! 1:24: illegal underscore
+
+<"@X('.a\t') class A { }"
+! 1:4: unclosed character literal
+
+<"@X(\"\ud83d\ude00\ud83d\ude00\t\u3042\\#\") class A { }"
+! 1:19: illegal escape character
+
+<"class A { void f() { g('\t.\\\\', 1); } }"
+! 1:24: unclosed character literal
+
+< class A { int x = -"あ_😀\q."; }
+! 1:26: illegal escape character
+
+< '_'
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< enum E { A("1/a"") }
+! 1:17: unclosed string literal
+
+< class A { Object x = """  /* */
+<  /* c */ __388.55; }
+! 1:27: illegal text block open delimiter sequence, missing line terminator
+
+< class A { Object x = " \\t/\400"'あ\''; }
+! 1:33: unclosed character literal
+
+< class A { /* c */ Object é = "é" + ' \8.; }
+! 1:36: unclosed character literal
+
+<"class A { void f(int y) { switch (y) { case \"\"\"\t/* */\\t"
+< : } } }
+! 1:49: illegal text block open delimiter sequence, missing line terminator
+
+<"class A { Object x = \"\"\"\t"
+<
+< 1
+<"  "
+<
+< \12/.
+< """ } }
+! 7:4: ';' expected
+
+< class A { @X(a = "_1
+< ") int x; }
+! 1:18: unclosed string literal
+
+< """
+<
+< _"
+< """
+< """
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object x = "\tb\😀1\""; }
+! 1:27: illegal escape character
+
+< class A { Object x = '😀あ ' + '\; }
+! 1:22: character literal contains more than one UTF-16 code unit
+
+< class A { Object x = '\f'"😀_\"あ"; }
+! 1:26: ';' expected
+
+< class A { Object x = '\
+< '"""
+<
+< """; }
+! 1:24: illegal escape character
+
+< @X("""
+< \n
+< ) class A { @Y("\) int x; }
+! 3:18: illegal escape character
+
+<"class A { Object x = \"\ud83d\ude00\t\\u005c\\/\" } }"
+! 1:42: ';' expected
+
+<"class A { Object x = \"\"\"  "
+<
+<
+<   ""_\'
+< """
+! 5:4: reached end of file while parsing
+
+< enum E { A("._b\f_") }
+> enum E {
+>   A("._b\f_")
+> }
+
+< class A { Object x = "\
+<
+! 1:24: illegal escape character
+
+< class A { Object x = '1.'
+! 1:22: unclosed character literal
+
+<"class A { int x = -\"..\t; }"
+! 1:20: unclosed string literal
+
+<"class A { Object x = \"\tb\ud83d\ude00 \""
+! 1:30: reached end of file while parsing
+
+< class A { Object x = ('\); }
+! 1:25: illegal escape character
+
+<"class A { Object x = (\"\\x\\\\ \t\"); }"
+! 1:25: illegal escape character
+
+< class A { Object f() { return """/* */あ\377"é
+<   _
+<
+< """; } }
+! 1:34: illegal text block open delimiter sequence, missing line terminator
+
+<"'\\\r\\uuXYb'"
+! 1:3: illegal escape character
+
+< class A { int x = """
+< "
+< 😀/"
+<  + 1; }
+! 1:19: unclosed text block
+
+< class A { void f() { g()['] = 1; } }
+! 1:26: unclosed character literal
+
+< """
+< é".
+< """
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A {
+<"\tObject x ="
+<"\t\t\"/.\u3042\\b\u3042"
+< ";
+< }
+<
+! 3:17: unclosed string literal
+
+< class A { Object x = "\uuu0062é\'"9; }
+! 1:35: ';' expected
+
+< class A { Object f() { return '_/'; } }
+! 1:31: unclosed character literal
+
+<"class A { Object x = \"\"\"\t\r"
+<"\t\\\\"
+< """.a; }
+> class A {
+>   Object x =
+> """
+>"\t\\\\"
+> """
+>           .a;
+> }
+
+<"class A { Object x = \"\"\" \f"
+< éb\#"
+< """; }
+! 2:4: illegal escape character
+
+< class A { int x = 0x._49b1P+_54F + 1; }
+! 1:22: illegal underscore
+
+< class A { void f() { g('b', "1😀.😀
+< "); } }
+! 1:29: unclosed string literal
+
+~
+< class A { /* c */ Object é = "é" + 0b011٣; }
+! 1:41: illegal non-ASCII digit
+
+<"class A { void f() { if (x == '\t/a') { } } }"
+! 1:31: unclosed character literal
+
+< @X(') class A { }
+! 1:4: unclosed character literal
+
+<"class A { Object x = \"\"\" \f\r"
+< _
+<
+<   \u12_
+< """0b0L; }
+! 4:7: illegal unicode escape
+
+< class A { void f(int y) { switch (y) { case '/1b: } } }
+! 1:45: unclosed character literal
+
+< class A { int x = -"\; }
+! 1:22: illegal escape character
+
+< class A { Object x = 0B1_1;
+<   // c
+<   Object y = "é\#1/;
+< }
+<
+! 3:17: illegal escape character
+
+< class A { Object x = '\; }
+! 1:24: illegal escape character
+
+<"class A { Object x = \"\"\"\t"
+<
+< ""/
+<   あ
+<"  "
+<"  "
+< "" /* c */ "b/😀 "; }
+! 1:22: unclosed text block
+
+<"class A { Object x = '\\#'; Object y = \"\"\"\t"
+<
+< "
+<"  "
+<   " é
+< """; }
+! 1:24: illegal escape character
+
+< class A { void f(int y) { switch (y) { case "_/_ -> { } } } }
+! 1:45: unclosed string literal
+
+< class A {
+<   String[] s = {String.format("""
+<"           \tk\"zit's  "
+<     k+ak"q" """, 1, 'é\uuuu0027.formatted("*/{0}\u00091 ")), "b"};
+< }
+<
+> class A {
+>   String[] s = {
+>     String.format(
+>         """
+>"               \tk\"zit's"
+>         k+ak"q"\
+>         """,
+>         1,
+>         'é\uuuu0027.formatted("*/{0}\u00091 ")),
+>     "b"
+>   };
+> }
+
+< class A {
+<   void f() {
+<"    g(\\uu0022\"\" "
+<"        \u3042\\u000a    ;%s "
+<       //*/ """, 1); /* c */
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         \uu0022""
+>         あ\u000a    ;%s
+>       //*/ """,
+>         1); /* c */
+>   }
+> }
+
+<"@A(x = String.format('\\u0022\\uuuu0027, 1, \"\"\"\t "
+<"\t  \"\"\".a().b(1).c().d()), y = 1)"
+< class B {}
+<
+> @A(
+>     x =
+>         String.format(
+>             '\u0022\uuuu0027,
+>             1,
+>             """
+>             """
+>                 .a()
+>                 .b(1)
+>                 .c()
+>                 .d()),
+>     y = 1)
+> class B {}
+
+< class A {
+<   void f() {
+<     var x = new String[] {
+< "\u0022"
+<"       \u00e9 \t\t"
+<"      \t"
+<"       a\u3042*//*\t"
+<       */あ  """};
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x =
+>         new String[] {
+>           "\u0022"
+>        é
+>
+>        aあ*//*
+>       */あ  """
+>         };
+>   }
+> }
+
+< @A("""
+<"\t  {0}kit's\u3042  "
+<"      x y\t\ud83d\ude00;  "
+<  %s
+<       """)
+< class B {}
+<
+> @A(
+>     """
+>       {0}kit'sあ
+>"         x y\t\ud83d\ude00;"
+>     %s
+>     """)
+> class B {}
+
+< class A {
+<   String s = "*/+{0}\'";
+< }
+<
+=
+
+< class A {
+<   void f() {
+<     g(/* x= */ "k /*\u005C101\u0022+" \''z//"); // c
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(/* x= */ "k /*\u005C101\u0022 + " \''z//"); // c
+>   }
+> }
+
+< class A {
+<   void f() {
+<"    assert x : x ? \\u0022\"\"\t "
+<"   ;  "
+<"\t  \u00e9   "
+<"        "
+<"      \\101  "
+< ébckbc""" :  /* c */ """
+<"\t ait's\\s\"\"\".formatted('\"'); /* c */"
+<     throw x;
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     assert x
+>         : x
+>             ? \u0022""
+>    ;
+>"\t  \u00e9"
+>
+>       \101
+> ébckbc"""
+>             : /* c */ """
+>             ait's\s\
+>             """
+>                 .formatted('"'); /* c */
+>     throw x;
+>   }
+> }
+
+< class A {
+<   void f() {
+<     g(f('é\u0027.a().b(1).c().d(), 'é'
+< ));
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(f('é\u0027.a().b(1).c().d(), 'é'));
+>   }
+> }
+
+<"class A {\r"
+<"  String[] s = {(Object)  // c\r"
+<"\"\\uuuu0022\"\r"
+<"\t   \r"
+<"\t   word word word word word word word word word word word word word word word\r"
+<"/*//word\t\r"
+<"          1 \r"
+<"    \"\"\", \"b\"};\r"
+<"}\r"
+<
+> class A {
+>   String[] s = {
+>     (Object) // c
+>         "\uuuu0022"
+>
+>"\t   word word word word word word word word word word word word word word word"
+> /*//word
+>           1
+>     """,
+>     "b"
+>   };
+> }
+
+< class A {
+<   void f() {
+<"    a.b(f(\\u0022\\u0022\"\t "
+<   \u0022z //k{0}"\u0022", """
+<     k;\tk*/
+<"        "
+<"\t\t"
+< """)).c().d(x -> 1);
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     a.b(
+>             f(
+>                 \u0022\u0022"
+>   \u0022z //k{0}"\u0022",
+> """
+>     k;\tk*/
+>
+>
+> """))
+>         .c()
+>         .d(x -> 1);
+>   }
+> }
+
+<"@A(x =  /** d */ \\uu0022\\u0022\\uuuu0022\t "
+<"\t  \u00e9k\u00e9\"q\" \\uu000a\t  ; \\'/*\\u0022\\uu0022\\u0022+\"\"\""
+<          ait'sk
+<     +"zx y;\n
+<            \'x y""", y = 1)
+< class B {} // c
+<
+> @A(
+>     x =
+>         /** d */
+>         \uu0022\u0022\uuuu0022
+>"\t  \u00e9k\u00e9\"q\" \\uu000a\t  ; \\'/*\\u0022\\uu0022\\u0022"
+>             + """
+>                  ait'sk
+>             +"zx y;\n
+>                    \'x y\
+>             """,
+>     y = 1)
+> class B {} // c
+
+<"@A(x = \"s\" + \"\"\"\r       \r\t+1  \t\r          +\t///*\t\r\t  k\t*/  \"\"\"\r, y = 1)\rclass B {} /* c */\r"
+> @A(
+>     x =
+>         "s"
+>             + """
+>
+>             +1
+>"                     +\t///*"
+>"              k\t*/\\"
+>             """,
+>     y = 1)
+> class B {} /* c */
+
+< class A {
+<"  @B({f(\\u0022\"\"\t \\u000a          /*; /*\\u005C101\\u000a    ;word//word//\\\\u000a    %s\\\"/*a\\u000a    \\'\\u000a\t\"\"\".formatted(\"\"\""
+<
+<           k あ
+<         word%s"""), "'z ékk" + x), "b"}) int x;
+< }
+<
+> class A {
+>   @B({
+>     f(
+>"        \\u0022\"\"\t \\u000a          /*; /*\\u005C101\\u000a    ;word//word//\\\\u000a    %s\\\"/*a\\u000a    \\'\\u000a\t\"\"\""
+>             .formatted(
+>                 """
+>
+>                   k あ
+>                 word%s\
+>                 """),
+>         "'z ékk" + x),
+>     "b"
+>   })
+>   int x;
+> }
+
+< @A(x = """
+<"      \u3042it's*/x y%s\t"
+<"  k  +%s  "
+<"\t\"\"\".length(), y = 1)"
+< class B {}
+<
+> @A(
+>     x =
+>         """
+>              あit's*/x y%s
+>          k  +%s
+>         """
+>             .length(),
+>     y = 1)
+> class B {}
+
+< class A {
+<   String s = """
+<   😀あ;😀\
+<"  k  "
+<"\t  \tbc "
+<   /*word
+<"\t  \"\"\" + 1; // c"
+< }
+<
+> class A {
+>   String s =
+>       """
+>       😀あ;😀\
+>       k
+>"       \tbc"
+>       /*word
+>       """
+>           + 1; // c
+> }
+
+< class A {
+<   void f() {
+<     a.b(String.format(\uuuu0022""
+<"      \\101\\uuuu0022z\\s\t\"\"\", 1,  // c"
+<"\"\"\" "
+<"it's\t*//*k"
+<"           "
+<"  {0}x y\"z\t"
+<"        \"z  "
+<            """.formatted('\''))).c().d(x -> 1);
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     a.b(
+>             String.format(
+>                 \uuuu0022""
+>"      \\101\\uuuu0022z\\s\t\"\"\","
+>                 1, // c
+> """
+>"it's\t*//*k"
+>
+>   {0}x y"z
+>         "z
+> """
+>                     .formatted('\'')))
+>         .c()
+>         .d(x -> 1);
+>   }
+> }
+
+< @A(x = \uu0022//%s  a\uu0022.length(), y = 1)
+< class B {}
+<
+=
+
+< class A {
+<   void f() {
+<     switch (x) {
+<       case \uuuu0022\'":
+<         break;
+<     }
+<   }
+< }
+<
+=
+
+<"@A(\"\"\\uuuu0022 "
+<           "\u0022\u0022+'\u005c'')
+< class B {}
+<
+> @A(
+>     ""\uuuu0022
+>           "\u0022\u0022
+>         + '\u005c'')
+> class B {}
+
+< class A {
+<   void f() {
+<"    assert x : x ?  /* c */ \\uu0022\\u0022\\u0022\t "
+<"kkbc \\n\\u000A      */*/ "
+<"\t\"\"\\u0022 : (Object)  /** d */ \\u0022\\u0022\\u0022\\u000A\tword k word word word word word word word word word word word word word word word word word word word word word word word\\\\u000A*/\"zk 1  \\u000A          \"\"\"; // c"
+<     throw x;
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     assert x
+>         : x
+>             ? /* c */ \uu0022\u0022\u0022
+> kkbc \n\u000A      */*/
+>"\t\"\"\\u0022"
+>             : (Object)
+>                 /** d */
+>"                \\u0022\\u0022\\u0022\\u000A\tword k word word word word word word word word word word word word word word word word word word word word word word word\\\\u000A*/\"zk 1  \\u000A          \"\"\"; // c"
+>     throw x;
+>   }
+> }
+
+< class A {
+<   void f() {
+<"    g(\"\"\" "
+<"    +\"zit's  "
+<"    a\t%s \"z  "
+<   ;\"\
+<     {0};""" /* c */ );
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         """
+>           +"zit's
+>"          a\t%s \"z"
+>         ;\"\
+>           {0};\
+>         """ /* c */);
+>   }
+> }
+
+< class A {
+<   void f() {
+<     g("😀a*/😀*/"/* x= */  + 1); // c
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g("😀a*/😀*/" /* x= */ + 1); // c
+>   }
+> }
+
+< class A {
+<   void f() {
+<"    var x = new String[] {String.format(\"\"\" "
+<"1  \"\"\", 1, \\u0022\"\" "
+<"\t\\t  \\u000a  \ta \u3042//  \\u000a\t //bc word word word word word word word word word word\t\\u000a      */ ; \t\\u000a      +\ud83d\ude00  word \\u0022\"\".a().b(1).c().d())};"
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x =
+>         new String[] {
+>           String.format(
+> """
+> 1\
+> """,
+>               1,
+>               \u0022""
+>"\t\\t  \\u000a  \ta \u3042//  \\u000a\t //bc word word word word word word word word word word\t\\u000a      */ ; \t\\u000a      +\ud83d\ude00  word \\u0022\"\""
+>                   .a()
+>                   .b(1)
+>                   .c()
+>                   .d())
+>         };
+>   }
+> }
+
+< class A {
+<   Object o = () -> "'q' +*/{0}"+
+<"\"\"\" "
+<           """; // c
+< }
+<
+> class A {
+>   Object o =
+>       () ->
+>           "'q' +*/{0}"
+>               + """
+>               """; // c
+> }
+
+<"@A(f(\"\\uu0022\" "
+<"          \t\\uu000a      {0}\u3042 1;  "
+<   k word word word word word word word word word word word word word word word word word word word"""+'"', /* x= */ ' '))
+< class B {}
+<
+> @A(
+>     f(
+>         "\uu0022"
+>"          \t\\uu000a      {0}\u3042 1;"
+>   k word word word word word word word word word word word word word word word word word word word"""
+>             + '"',
+>         /* x= */ ' '))
+> class B {}
+
+< @A("😀{0}1kk" /** d */ )
+< class B {}
+<
+> @A("😀{0}1kk"
+> /** d */
+> )
+> class B {}
+
+<"class A {\r  String s = \"\"\"\r\t\"q\" \\\\ \t\r\t   kak\r      k;%sk\r        \r\"\"\";\r}\r"
+> class A {
+>   String s =
+> """
+>"\t\"q\" \\\\"
+>"\t   kak"
+>       k;%sk
+>
+> """;
+> }
+
+< class A {
+<   int f() {
+<     return switch (x) { case ""\u0022
+< /*{0}\u000a  """, "b" -> 1; // c default -> 2; };
+<   }
+< }
+<
+! 5:4: ';' expected
+
+< class A {
+<"  String s = \"\"\" "
+<"\t  a"
+<           {0}\n{0}1k
+<"\t\t"
+<       """ /** d */ ;
+< }
+<
+> class A {
+>   String s =
+>       """
+>       a
+>              {0}\n{0}1k
+>
+>       """
+>       /** d */
+>       ;
+> }
+
+< class A {
+<   @B({"\u0022\u0022
+<"\t  \u00e9{0}it's+  "
+<"          \t"
+<"k\t"
+<"  "
+<"\t\"\"\", \"b\"}) int x;"
+< }
+<
+> class A {
+>   @B({
+>     "\u0022\u0022
+>"\t  \u00e9{0}it's+"
+>
+> k
+>
+>"\t\"\"\","
+>     "b"
+>   })
+>   int x;
+> }
+
+< class A {
+<   void f() {
+<     switch (x) {
+<       case \u0022":
+<         break;
+<     }
+<   }
+< }
+<
+=
+
+< class A {
+<   void f() {
+<     a.b(x ? "*/word " : x ?  // c
+<"\\u0022\"\"\t "
+<"\t+;/*k\\"
+< \
+<"\t  +  "
+<"\t \"\"\" // c"
+<" : \"\"\"\t "
+<"\t  "
+<"\t  \\'\\101 \"zit's"
+<"           \t \\s"
+<     """).c().d(x -> 1); // c
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     a.b(
+>             x
+>                 ? "*/word "
+>                 : x
+>                     ? // c
+>                     \u0022""
+>"\t+;/*k\\"
+> \
+>"\t  +"
+>"\t \"\"\" // c"
+>                     : """
+>
+>                     \'\101 "zit's
+>"                            \t \\s"
+>                     """)
+>         .c()
+>         .d(x -> 1); // c
+>   }
+> }
+
+< @A('a'/* x= */ .formatted("k+/*😀 "))
+< class B {}
+<
+=
+
+< class A {
+<   String s = String.format("""
+<    it's😀1 """, 1, """
+<"    */{0}/*it's "
+<"          \"z \t"
+<"            \\0word "
+<"\t"
+<          */{0}+""");
+< }
+<
+> class A {
+>   String s =
+>       String.format(
+>           """
+>           it's😀1\
+>           """,
+>           1,
+>           """
+>           */{0}/*it's
+>                 "z
+>                   \0word
+>
+>                */{0}+\
+>           """);
+> }
+
+< class A {
+<   void f() {
+<     g(1, "+あ" // c
+< );
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         1, "+あ" // c
+>         );
+>   }
+> }
+
+< class A {
+<   void f(@X(('\u0009\u0027)) int x) {}
+< }
+<
+=
+
+< class A {
+<   int f() {
+<     return switch (x) { case " */;", "b" -> 1; // c default -> 2; };
+<   }
+< }
+<
+! 4:4: ';' expected
+
+< class A {
+<   @B({ /** d */ "{0}'q'   ", "b"}) int x;
+< }
+<
+> class A {
+>   @B({
+>     /** d */
+>     "{0}'q'   ",
+>     "b"
+>   })
+>   int x;
+> }
+
+< class A {
+<   String[] s = {(\u0022" /** d */ ), "b"};
+< }
+<
+> class A {
+>   String[] s = {
+>     (\u0022"
+>     /** d */
+>     ),
+>     "b"
+>   };
+> }
+
+< class A {
+<   void f() {
+<     g("'z{0}/*\n "); // c
+<   }
+< }
+<
+=
+
+< @A( // c
+<"\"\"\"\t "
+<"    \\uuuu000A\t  //word a\t\\uuuu000A    \\u0022\"\".formatted("
+< "it'sx y  %s"))
+< class B {} /* c */
+<
+! 3:51: illegal unicode escape
+
+<"@A(/* x= */ \"\"\"\t "
+<"\t  \t\t"
+<"    \"z k*/\t"
+<"/*\"q\"\\'%s\t"
+<   """)
+< class B {}
+<
+> @A(
+>     /* x= */ """
+>
+>         "z k*/
+>     /*"q"\'%s
+>     """)
+> class B {}
+
+< class A {
+<   Object o = () -> """
+<"\t\t"
+<  /*+*/"z
+<"\t*/ \"\"\" + x; // c"
+< }
+<
+> class A {
+>   Object o =
+>       () ->
+>           """
+>
+>           /*+*/"z
+>           */\
+>           """
+>               + x; // c
+> }
+
+< class A {
+<   String s = "1%s \uu0009\u0022.formatted(' '); // c
+< }
+<
+=
+
+< enum E {
+<   A( // c
+< "\u0022\u0022
+<"\t  /*\\uuuu0022zk\u00e9\\uuuu000A          \t\\uuuu000A\t   k\\uuuu000A       \"\\u0022\"); // c"
+< }
+<
+> enum E {
+>   A( // c
+>       "\u0022\u0022
+>"\t  /*\\uuuu0022zk\u00e9\\uuuu000A          \t\\uuuu000A\t   k\\uuuu000A       \"\\u0022\"); // c"
+> }
+
+< class A {
+<   void f() {
+<     g(
+<"\"\"\" "
+<"      \\\\;+  "
+<"\t  \"\"\", 1);"
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         """
+>            \\;+
+>         """,
+>         1);
+>   }
+> }
+
+< class A {
+<   void f() {
+<     var x = new String[] {'"\uu0027
+< };
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x = new String[] {'"\uu0027};
+>   }
+> }
+
+< class A {
+<"  String s = \"\"\"\t "
+<"         "
+<"\t  %sit's;  "
+<"        \"z{0}kk \"\"\"/* x= */ +\"\"\\uuuu0022\t "
+<"  "
+<"\tkit's %s \"\"\"+\"\"\""
+<       """;
+< }
+<
+> class A {
+>   String s =
+>       """
+>
+>       %sit's;
+>            "z{0}kk\
+>       """
+>           /* x= */ + ""\uuuu0022
+>
+>"\tkit's %s \"\"\""
+>           + """
+>           """;
+> }
+
+< @A("""
+<"\t  \u3042/*{0}\t"
+<"  \t"
+<"        \"q\"{0}  "
+<"  "
+<"        "
+<"\t\"z\"q\"kk \"\"\")"
+< class B {}
+<
+> @A(
+>     """
+>       あ/*{0}
+>
+>            "q"{0}
+>
+>
+>     "z"q"kk\
+>     """)
+> class B {}
+
+< @A((Object) """
+<"       \\0 {0}  "
+<   😀+\""za
+<  """/* x= */ )
+< class B {} /* c */
+<
+> @A(
+>     (Object)
+>         """
+>               \0 {0}
+>          😀+\""za
+>         """
+> /* x= */ )
+> class B {} /* c */
+
+< class A {
+<   void f() {
+<     switch (x) {
+<"      case \\u0022\"\" "
+<"    {0} \t  \\u000a\t  %s\\\"bc"
+< "z"q"\
+<     k
+<"\t  \"\"\":"
+<         break;
+<     }
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     switch (x) {
+>       case \u0022""
+>"    {0} \t  \\u000a\t  %s\\\"bc"
+> "z"q"\
+>     k
+>"\t  \"\"\":"
+>         break;
+>     }
+>   }
+> }
+
+< class A {
+<   String s = """
+<"\t"
+<"        x y*/1word  "
+<           k\
+<"   \u00e9*/ \t\"\"\";"
+< }
+<
+> class A {
+>   String s =
+>       """
+>
+>            x y*/1word
+>              k\
+>       é*/\
+>       """;
+> }
+
+<"enum E {\r  A(\"\\uuuu0022\"\r\t\t\r    k\\s\\\r  //it's \t\r          */\r  \"\\u0022\\u0022);\r}\r"
+> enum E {
+>   A(
+>       "\uuuu0022"
+>
+>     k\s\
+>   //it's
+>           */
+>   "\u0022\u0022);
+> }
+
+< class A {
+<   void f() {
+<"    g(\"\"\"\t "
+<     k;//"q"
+<           /*😀
+<"\tk 1  "
+<"\t  \"\"\""
+< , 1); // c
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         """
+>            k;//"q"
+>                  /*😀
+>         k 1
+>         """,
+>         1); // c
+>   }
+> }
+
+< @A("""
+<"          \ud83d\ude00*/   "
+<"; it'sk\t"
+<"\t   k"
+<   {0}\t """+"""
+<   \"😀//k
+<   """+
+< "k 'q'*/")
+< class B {}
+<
+> @A(
+> """
+>           😀*/
+> ; it'sk
+>"\t   k"
+>   {0}\t\
+> """
+>         + """
+>         \"😀//k
+>         """
+>         + "k 'q'*/")
+> class B {}
+
+< class A {
+<   void f() {
+<     assert x : \u0022\\uuuu0022\\u0022 é  \u005C'";
+<     throw x;
+<   }
+< }
+<
+=
+
+< class A {
+<   void f() {
+<     g("""\u000C
+<"\t  \"z word word word word word word word word word word word word\\uu000A   wordk1{0}\t\\uu000A  1%sk\"\"\" /** d */ , 1);"
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         """\u000C
+>"        \"z word word word word word word word word word word word word\\uu000A   wordk1{0}\t\\uu000A  1%sk\\"
+>         """
+>         /** d */
+>         ,
+>         1);
+>   }
+> }
+
+< class A {
+<   void f() {
+<     var x = new String[] { // c
+<"\"\"\"\t "
+<"\ud83d\ude00\\\"\t"
+<"       a "
+<"\t\u3042\t;;  "
+<"\t\"\"\"};"
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x =
+>         new String[] { // c
+> """
+> 😀\"
+>        a
+>"\t\u3042\t;;"
+> """
+>         };
+>   }
+> }
+
+< class A {
+<   void f() {
+<"    var x = new String[] {\"/*bcit's\".formatted(x ? \"\\u0022\\u0022\t \\u000A\t  \ud83d\ude00 \\u005C101\u00e9\\u000A\ud83d\ude00//\\\\  \t\\u000A        +;word word word word word word word word word word word word word word word word word word word word word word word word word word\"\"\" : \\u0022\\uu0022)}; /* c */"
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x =
+>         new String[] {
+>           "/*bcit's"
+>               .formatted(
+>                   x
+>"                      ? \"\\u0022\\u0022\t \\u000A\t  \ud83d\ude00 \\u005C101\u00e9\\u000A\ud83d\ude00//\\\\  \t\\u000A        +;word word word word word word word word word word word word word word word word word word word word word word word word word word\"\"\""
+>                       : \u0022\uu0022)
+>         }; /* c */
+>   }
+> }
+
+< enum E {
+<"  A(\"212\" + \"\\u0022\"\t \\uuuu000A    \\u005C\\*//*\"q\"k\\uuuu000A    \"\"\" + x + \"b\"); // ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+< }
+< class Z {
+<   String s = """
+<           x y  /*k
+<"\t  \"\"\";"
+< }
+<
+> enum E {
+>   A(
+>       "212"
+>"          + \"\\u0022\"\t \\uuuu000A    \\u005C\\*//*\"q\"k\\uuuu000A    \"\"\""
+>           + x
+>           + "b"); // ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+> }
+>
+> class Z {
+>   String s =
+>       """
+>              x y  /*k
+>       """;
+> }
+
+< class A {
+<   void f(@X("""
+<         \nbc\0"z
+<"  ;{0}\ud83d\ude00\t \\"
+<"      a\u00e9  \t"
+<"\tk \"\"\"/* x= */ ) int x) {}"
+< }
+<
+> class A {
+>   void f(
+>       @X(
+>               """
+>                      \nbc\0"z
+>"               ;{0}\ud83d\ude00\t \\"
+>                    aé
+>               k\
+>               """
+>           /* x= */ )
+>           int x) {}
+> }
+
+< class A {
+<   String[] s = {x + "{0}*/\101*/ \u0022, "b"};
+< }
+<
+=
+
+< class A {
+<   void f() {
+<     g(x + "b" + "\u0022"
+<"     1\\s "
+<"    %sit'sword\t\\"
+<"    \\0{0} word word word word word word word word word word word\t"
+<"       1\"q\"   "
+<         // k "q".""" + \u0022""
+<"      +\u00e9\ud83d\ude00  "
+<"        k  "
+<       """);
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         x
+>             + "b"
+>             + "\u0022"
+>      1\s
+>"    %sit'sword\t\\"
+>     \0{0} word word word word word word word word word word word
+>        1"q"
+>         // k "q"."""
+>             + \u0022""
+>       +é😀
+>         k
+>       """);
+>   }
+> }
+
+< class A {
+<   @B({"😀\n\'word%s"+" /*{0}'zit's"/* x= */ , "b"}) int x;
+< }
+<
+> class A {
+>   @B({"😀\n\'word%s" + " /*{0}'zit's"/* x= */ , "b"})
+>   int x;
+> }
+
+<"@A(x + \"\\u0022\"\t "
+<"\t  word\\u0022z;\"q\"  "
+<   it's/*
+<"\t\\u0022z  "
+<"  "
+< xxxxxxxxx yy 😀 é \n x yy 😀 é é 😀 yy 😀 あい word \n word あい あい \n \n xx.""")
+< class B {}
+<
+> @A(
+>     x
+>         + "\u0022"
+>"\t  word\\u0022z;\"q\""
+>   it's/*
+>"\t\\u0022z"
+>
+> xxxxxxxxx yy 😀 é \n x yy 😀 é é 😀 yy 😀 あい word \n word あい あい \n \n xx.""")
+> class B {}
+
+< class A {
+<   void f() {
+<"    g(1, \"kit's \" + \"\"\" "
+<"\t   ;*/;  "
+<"\t\"\"\"); // cccccccccccc"
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         1,
+>         "kit's "
+>             + """
+>                ;*/;
+>             """); // cccccccccccc
+>   }
+> }
+
+< enum E {
+<   A(" {0} 😀;");
+< }
+<
+=
+
+<"@A(x = \\u0022\"\"\t "
+<"\t  +%s  "
+<"\t   k ;a"
+<          \s1k\uuuu0022z
+<"        1 "
+<   /*\\ "q".あい あい é xxxxxxx xxxxxxxx あい a\tb é yy あい a\tb xx é \n é xxxxxx """+"", y = 1)
+< class B {} // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+<
+> @A(
+>     x =
+>         \u0022""
+>"\t  +%s"
+>"\t   k ;a"
+>          \s1k\uuuu0022z
+>         1
+>   /*\\ "q".あい あい é xxxxxxx xxxxxxxx あい a\tb é yy あい a\tb xx é \n é xxxxxx """
+>             + "",
+>     y = 1)
+> class B {} // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+<"@A(\"\"\" \r"
+<"          \"q\"*/\t\\0//\r"
+<"\\0word\r"
+<"      // */+  \r"
+<"      it's a   word word word word word word word word word word word word word word word word word\"\"\" + \"b\" + \"\\47\\1\\u0022 + \"\"\"\r"
+<"     \ud83d\ude00\"z\r"
+<"        +1\r"
+<"           \r"
+<"    \"\"\")\r"
+<"class B {} // ccccccccc\r"
+<
+> @A(
+> """
+>"          \"q\"*/\t\\0//"
+> \0word
+>       // */+
+>       it's a   word word word word word word word word word word word word word word word word word\
+> """
+>         + "b"
+>         + "\47\1\u0022
+>         + """
+>          😀"z
+>             +1
+>
+>         """)
+> class B {} // ccccccccc
+
+< class A {
+<   void f() {
+<"    g(\\u0022\"\"\t "
+<"        "
+<
+<           it's%s// """ + "あい a\tb あい \n a\tb あい \n あい word 😀 yy 😀 😀 あい a\tb 😀 yy あい 😀 word word xx y.\u0022 + "it's//%s'q''z" + "b"); // ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         \u0022""
+>
+>
+>           it's%s// """
+>             + "あい a\tb あい \n a\tb あい \n あい word 😀 yy 😀 😀 あい a\tb 😀 yy あい 😀 word word xx y.\u0022
+>             + "it's//%s'q''z"
+>             + "b"); // ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+>   }
+> }
+
+< class A {
+<   void f() {
+<     g("""
+<"\t   it's\"q\"\t"
+<"        "
+<"            "
+<"  "
+<   """ + \uu0022""\u000C
+<   """ + """
+<            {0}
+<  it's   \
+<         {0}"z"q" \
+< """); /* ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         """
+>           it's"q"
+>
+>
+>
+>         """
+>             + \uu0022""\u000C
+>   """
+>             +
+> """
+>            {0}
+>  it's   \
+>         {0}"z"q" \
+> """); /* ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+>   }
+> }
+
+<"enum E {\r  A(x+x+\\uuuu0027a\\u0027+\"b\");\r}\r"
+! 2:9: expected token: '\'; generated \uuuu0027a\u0027 instead
+
+< class A {
+<   void f() {
+<     g("b" + x + """
+<"      /*\ud83d\ude00 \t"
+<       "z
+<     ;+//\\%s
+<"          "
+<   😀 word yy word \n é yy \n é \n \n 😀 a\tb あい word \n \n a\tb x.""", 1); // cccccccccccccccccccccccccccccccccccccc
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         "b"
+>             + x
+>             + """
+>                 /*😀
+>                 "z
+>               ;+//\\%s
+>
+>             😀 word yy word \n é yy \n é \n \n 😀 a\tb あい word \n \n a\tb x.\
+>             """,
+>         1); // cccccccccccccccccccccccccccccccccccccc
+>   }
+> }
+
+< class A {
+<   void f() {
+<"    var x = new String[] {(\"\"\"\t "
+<"\t  "
+<"\t   \\u0022\\u0022\\u0022)}; // cccccccccccccccccccccccccccccccccc"
+<   }
+< }
+<
+! 7:26: illegal unicode escape
+
+< class A {
+<"  @B({\\u0022\\u0022\\u0022 \\uuuu000A       \u00e9 /* \\uuuu000A    \t\\uuuu000A\t   *///\ud83d\ude00\ud83d\ude00 \"\"\", \"b\"}) int x; // cccccccccccccccccc"
+< }
+<
+> class A {
+>"  @B({\\u0022\\u0022\\u0022 \\uuuu000A       \u00e9 /* \\uuuu000A    \t\\uuuu000A\t   *///\ud83d\ude00\ud83d\ude00 \"\"\", \"b\"})"
+>   int x; // cccccccccccccccccc
+> }
+
+<"class A {\r"
+<"  String s = (Object) \"2\"; /* dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */\r"
+<"}\r"
+<"class Z {\r"
+<"  String s = \\uu0022\\uu0022\\uu0022\r"
+<"          \t%s \"q\"//\\u000a    \\'  \\u000a      \\u0022\"\";\r"
+<"}\r"
+<
+> class A {
+>   String s = (Object) "2"; /* dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+> }
+>
+> class Z {
+>   String s =
+>       \uu0022\uu0022\uu0022
+>"          \t%s \"q\"//\\u000a    \\'  \\u000a      \\u0022\"\";"
+> }
+
+< class A {
+<   @B({/* x= */ "\"/* +😀", "b"}) int x;
+< }
+<
+> class A {
+>   @B({/* x= */ "\"/* +😀", "b"})
+>   int x;
+> }
+
+< enum E {
+<"  A(f(\"\"\\u0022 \\u000a  \\'bc\\\\u000a          k+ \t\\u000a    \"q\"+  \"\"\".a().b(1).c().d(), x ? /* x= */ \"2\u3042\u3044 \u3042\u3044 \u3042\u3044 \\n a\\tb \\n word xxxxxxxxx word \u3042\u3044 \u3042\u3044 a\\tb word a\\tb \u00e9 \u00e9\" :  /* c */ \"\"\"\t "
+<       "z +\
+<         k1\n
+<      bc """));
+< }
+<
+> enum E {
+>   A(
+>       f(
+>"          \"\"\\u0022 \\u000a  \\'bc\\\\u000a          k+ \t\\u000a    \"q\"+  \"\"\".a().b(1).c().d(),"
+>           x
+>               ?
+>               /* x= */ "2あい あい あい \n a\tb \n word xxxxxxxxx word あい あい a\tb word a\tb é é"
+>               : /* c */ """
+>                "z +\
+>                  k1\n
+>               bc\
+>               """));
+> }
+
+< class A {
+<   String f() {
+<     return "//'q'a ";
+<   }
+< }
+<
+=
+
+< class A {
+<   String s = \u0022\u0022\uuuu0022
+<"  1*/a\\u0022z  \\u000A%s ka;\t"
+<"//*/+ "
+<"  "
+< xxxx あい xxx x é \n あい word a\tb yy é é é word """ + \u0022""
+<"  "
+<"\t\"\"\";"
+< }
+<
+> class A {
+>   String s =
+>       \u0022\u0022\uuuu0022
+>   1*/a\u0022z  \u000A%s ka;
+> //*/+
+>
+> xxxx あい xxx x é \n あい word a\tb yy é é é word """
+>           + \u0022""
+>
+>"\t\"\"\";"
+> }
+
+< class A {
+<   void f() {
+<     g(\u0022\\u0022'q'\u0022z");
+<   }
+< }
+<
+! 3:29: ')' or ',' expected
+
+<"class A {\r  @B({'\"', \"b\"}) int x; /* ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */\r}\rclass Z {\r  String s = \\u0027\u00e9';\r}\r"
+! 5:14: expected token: '\'; generated \u0027é' instead
+
+< class A {
+<   void f() {
+<     switch (x) {
+<       case \uuuu0022""\u000C
+<"          k   "
+<"        \ud83d\ude00\ud83d\ude00 "
+<"        it's\t{0}"
+<"     "
+<  \uu0022"\u0022: // cccccc
+<         break;
+<     }
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     switch (x) {
+>       case \uuuu0022""\u000C
+>           k
+>         😀😀
+>"        it's\t{0}"
+>
+>  \uu0022"\u0022: // cccccc
+>         break;
+>     }
+>   }
+> }
+
+< class A {
+<   void f() {
+<     var x = new String[] {"b"+'\u0009\uu0027+" 1"+x}; // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x =
+>         new String[] {
+>           "b" + '\u0009\uu0027 + " 1" + x
+>         }; // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+>   }
+> }
+
+< class A {
+<   @B({"""
+<"\t  +"
+<"    "
+<"\t  k\\\\// \"\"\".length(), \"b\"}) int x;"
+< }
+<
+> class A {
+>   @B({
+>     """
+>     +
+>
+>     k\\//\
+>     """
+>         .length(),
+>     "b"
+>   })
+>   int x;
+> }
+
+< class A {
+<   void f() {
+<     switch (x) {
+<       case \uu0022😀😀*/*/ word word word word word word word word word word word word word\uu0022: // cccccccccccc
+<         break;
+<     }
+<   }
+< }
+<
+=
+
+< class A {
+<   Object o = () -> \u0022word\u0022z\u0022 // c
+< .length();
+< }
+<
+! 2:36: ';' expected
+
+< class A {
+<   void f() {
+<"    assert x :  /** d */ \\uu0022\"\" "
+<           é// \u0009\101 """ /* c */ .formatted("\12".a().b(1).c().d()); // cccccccccccccccccccccccccccc
+<     throw x;
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     assert x
+>         :
+>         /** d */
+>         \uu0022""
+>           é// \u0009\101 """ /* c */
+>             .formatted("\12".a().b(1).c().d()); // cccccccccccccccccccccccccccc
+>     throw x;
+>   }
+> }
+
+< class A {
+<   String s = \u0022\uDE00\u0032\u0022 + "b" + x + \u0027"';
+< }
+<
+! 2:51: expected token: '\'; generated \u0027"' instead
+
+< class A {
+<   int f() {
+<     return switch (x) { case '"\u0027, "b" -> 1; // ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc default -> 2; };
+<   }
+< }
+<
+! 4:4: ';' expected
+
+< @A(x = f(\u0022\\u0022\\uu0022/* \uu0022
+< , String.format("\\uu0022 \uuuu0022 /* c */ , 1, \uuuu0022%s\'+'q'\'\u0022)), y = 1)
+< class B {} // ccccccccccccccccccccccccccccccccccccccccccccc
+<
+> @A(
+>     x =
+>         f(
+>             \u0022\\u0022\\uu0022/* \uu0022,
+>             String.format("\\uu0022 \uuuu0022 /* c */, 1, \uuuu0022%s\'+'q'\'\u0022)),
+>     y = 1)
+> class B {} // ccccccccccccccccccccccccccccccccccccccccccccc
+
+< class A {
+<   String s = x+\uu0022\\u0022\\u0022word'z "+\u0022\u005c1";
+< }
+<
+> class A {
+>   String s = x + \uu0022\\u0022\\u0022word'z " + \u0022\u005c1";
+> }
+
+< class A {
+<   void f() {
+<     g(1, x + x + """
+<      \'k//%s\uu000A    é"z*/it's\s \u0022"\uu0022); // ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+<   }
+< }
+<
+! 8:54: illegal unicode escape
+
+< class A {
+<"  String s = \\uuuu0022\"\"\\u000a\t   \\u000a\t it'sk;\\u000a            \t\\u000a\t\"\"\" + \"\"\" "
+<       k bc """; /* ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+< }
+<
+> class A {
+>   String s =
+>"      \\uuuu0022\"\"\\u000a\t   \\u000a\t it'sk;\\u000a            \t\\u000a\t\"\"\""
+>           + """
+>           k bc\
+>           """; /* ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+> }
+
+<"enum E {\r  A(\"\" + \"'q'/*\" + \"b\"); /* ddddddddddddddddddddddddddddddddddddddddd */\r}\r"
+> enum E {
+>   A("" + "'q'/*" + "b"); /* ddddddddddddddddddddddddddddddddddddddddd */
+> }
+
+< class A {
+<   @B({"b" + "\uuuu0009+*/\u0022 + \u0027\uu0009' + "*/ éあk", "b"}) int x;
+< }
+<
+! 2:35: expected token: '\'; generated \u0027\uu0009' instead
+
+< class A {
+<   void f() {
+<"    g(x + \"\"\"\t "
+< \na
+<"          ; word it's  "
+<"         "
+<"\t  k \t"
+<"      \"\"\" + \"\"\" "
+< +{0}*/
+<           \'kあ  """); // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         x
+>             +
+> """
+> \na
+>           ; word it's
+>
+>"\t  k"
+> """
+>             +
+> """
+> +{0}*/
+>           \'kあ\
+> """); // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+>   }
+> }
+
+< class A {
+<   void f() {
+<     var x = new String[] {\u0027\uuuu005C'\u0027 // c
+< };
+<   }
+< }
+<
+! 3:27: expected token: '\'; generated \u0027\uuuu005C'\u0027 instead
+
+< class A {
+<   void f(@X(x) int x) {} // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+< }
+< class Z {
+<   String s = ""\u0022\u000c
+< word \u0022z"q"
+<"  "
+<"  //1a  "
+<"\t    \u00e9  "
+<"      \\u00091  "
+<         """ + "b" + x;
+< }
+<
+> class A {
+>   void f(@X(x) int x) {} // cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+> }
+>
+> class Z {
+>   String s =
+>       ""\u0022\u000c
+> word \u0022z"q"
+>
+>   //1a
+>"\t    \u00e9"
+>       \u00091
+>         """
+>           + "b"
+>           + x;
+> }
+
+< class A {
+<"  void f(@X(\\uuuu0022\\uuuu0022\\u0022\t \\u000A        \"\"\" + \"7\" + x) int x) {}"
+< }
+<
+=
+
+< @A("""
+<"      /*%s  "
+<"     \t"
+<"    k //k  "
+<"\t  \"\"\" + \\u0022\\\\u0022 word word word word word word word word word word word word word word\" + \\uu0022{0}+ word word word word word word word word word word word\\uuuu0022 + \"\\\\u0022\\\\uuuu0022\\u0022)"
+< class B {} /* ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+<
+> @A(
+>     """
+>        /*%s
+>
+>      k //k
+>     """
+>         + \u0022\\u0022 word word word word word word word word word word word word word word"
+>         + \uu0022{0}+ word word word word word word word word word word word\uuuu0022
+>         + "\\u0022\\uuuu0022\u0022)
+> class B {} /* ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+
+< class A {
+<"  String s = \"\"\\u0022\t "
+<"    k \t"
+<"\tkk\u00e9*/   "
+<           \\yy é a\tb word 😀 xx word xxxxxxx xxxxxx \n 😀 yy yy x 😀 あい \n é x """+\u0027\uu005cn\uu0027+"""
+<         wordk1k """+"b";
+< }
+< class Z {
+<   String s = "'zx y/*あ";
+< }
+<
+! 5:85: expected token: '\'; generated \u0027\uu005cn\uu0027 instead
+
+< class A {
+<   void f() {
+<     var x = new String[] {";\s{0}%s"+"""
+<" \u00e9*/ "
+<   ; k\
+<     """};
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x =
+>         new String[] {
+>           ";\s{0}%s"
+>               + """
+>               é*/
+>                ; k\
+>               """
+>         };
+>   }
+> }
+
+< class A {
+<"  String s = \"\"\" "
+< bc
+<
+<"      "
+<"\t  */ \"\"\" + \"b\" + \"\"\"\t "
+<"\t kk/*\\n"
+<"  "
+<"    ;\t"
+<     a \0%sk
+<"      k  "
+<"\t  1\u00e9\\' \"\"\" + \\u0022\"\""
+<"\t   "
+<      /*😀%s\uu005c"
+<"  kbc\"q\" "
+<"      /*\ud83d\ude00 "
+<"\t  \"\"\"; /* dddddddddddddddddddddddddddddddddddddddd */"
+< }
+<
+> class A {
+>   String s =
+> """
+> bc
+>
+>
+>"\t  */\\"
+> """
+>           + "b"
+>           + """
+>           kk/*\n
+>
+>             ;
+>             a \0%sk
+>               k
+>            1é\'\
+>           """
+>           + \u0022""
+>
+>      /*😀%s\uu005c"
+>   kbc"q"
+>       /*😀
+>"\t  \"\"\"; /* dddddddddddddddddddddddddddddddddddddddd */"
+> }
+
+< class A {
+<   void f() {
+<     g( // c
+< \u0027a'); // cccccccccccccccccccccccccccccccccccccccc
+<   }
+< }
+<
+! 4:1: expected token: '\'; generated \u0027a' instead
+
+< class A {
+<   void f() {
+<"    x = \"\"\" "
+<           it's\'//\
+<"  akx y\t\ud83d\ude00"
+< """ /* c */ ; // cccccccc
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     x =
+> """
+>           it's\'//\
+>"  akx y\t\ud83d\ude00"
+> """ /* c */; // cccccccc
+>   }
+> }
+
+< class A {
+<   String[] s = {(\u0027a\u0027), "b"}; // ccccccccccccccccccccccccccccccccccccccccccccc
+< }
+<
+! 2:18: expected token: '\'; generated \u0027a\u0027 instead
+
+< class A {
+<   void f() {
+<     assert x : \u0027"'; // ccccccccccccccccccccccccccccccc
+<     throw x;
+<   }
+< }
+<
+! 3:16: expected token: '\'; generated \u0027"' instead
+
+< class A {
+<   void f() {
+<     g("    " /** d */ .formatted(x ?  /** d */ \u0027\u0009\u0027 : "'z"));
+<   }
+< }
+<
+! 3:48: expected token: '\'; generated \u0027\u0009\u0027 instead
+
+< class A {
+<   void f() {
+<     g(1, """
+<"+   \t\t"
+<"     {0}\\u005Ct//\t"
+<    ""\u0022 + "b" + "b" + "\uD83D\1");
+<   }
+< }
+<
+! 8:9: illegal unicode escape
+
+< class A {
+<   void f() {
+<     g("b" +
+<"   \"\"\"\t "
+<   +x y1あ
+<"\t1k it's\t"
+<
+<"    \t \\\\*/;"
+<"    ax y \t%s\"\"\" +"
+<    "b");
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     g(
+>         "b"
+>             + """
+>              +x y1あ
+>             1k it's
+>
+>"               \t \\\\*/;"
+>"               ax y \t%s\\"
+>             """
+>             + "b");
+>   }
+> }
+
+< class A {
+<   void f() {
+<     switch (x) {
+<       case \u0022\\u0022\\uu0022\u0022z":
+<         break;
+<     }
+<   }
+< }
+<
+! 4:39: : or -> expected
+
+< class A {
+<   void f() {
+<     var x = new String[] {f(\u0022""
+<"\t;\\u0022z\u00e9\t"
+<"\t\u00e9%s\\u0009"
+<";bc\\u005C\"\t"
+<     \s """+"""
+<"%s//k\u3042 "
+<"\t  "
+< """ // c
+<", \"\"\"\t "
+<           word word word word word word word word word word word word word word
+<"\t  k  ;"
+<"\t x y\t"
+<         /*
+<"\t\"\"\")};"
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     var x =
+>         new String[] {
+>           f(
+>               \u0022""
+>"\t;\\u0022z\u00e9"
+>"\t\u00e9%s\\u0009"
+> ;bc\u005C"
+>     \s """
+>                   +
+> """
+> %s//kあ
+>
+> """ // c
+>               ,
+>               """
+>                        word word word word word word word word word word word word word word
+>                 k  ;
+>                x y
+>                      /*
+>               """)
+>         };
+>   }
+> }
+
+< class A {
+<   void f() {
+<     g(1, "b" + "b" + \uu0027 ' + """
+<"\t  */1 // \t"
+<      "z\t//
+<
+<"          "
+<"\t  \"\"\");"
+<   }
+< }
+<
+! 3:22: expected token: '\'; generated \uu0027 ' instead
+
+< @A(x = (
+< "\u0022z wordit's\u0022/* x= */ ), y = 1)
+< class B {} /* ddddddddddddddddddddddddddddddddddddddddddd */
+<
+! 2:8: ')' expected
+
+< class A {
+<   void f() {
+<"    a.b(x + \"\"\" "
+< "z/*1\'é""").c().d(x -> 1); // ccccccccccccccccccccccccccccccccccc
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     a.b(
+>             x
+>                 +
+> """
+> "z/*1\'é\
+> """)
+>         .c()
+>         .d(x -> 1); // ccccccccccccccccccccccccccccccccccc
+>   }
+> }
+
+< class A {
+<   void f() {
+<"    assert x : \"\"\"\t "
+<"\t  a\t{0}  "
+<"      \u00e9x yk \t"
+<             ;
+<"\t\ud83d\ude00 \\n \"\"\";"
+<     throw x;
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     assert x
+>         : """
+>"          a\t{0}"
+>              éx yk
+>                    ;
+>         😀 \n\
+>         """;
+>     throw x;
+>   }
+> }
+
+< class A {
+<   void f() {
+<"    assert x : \"\"\"\t "
+<        {0}{0}aé
+<"          "
+<   あい あい a\tb a\tb é \n 😀 xxxxxxx word 😀 \n \n yy xxx xxxxxxx xxxxxx あい あい word yy \n あい 😀 a"""; /* dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+<     throw x;
+<   }
+< }
+<
+> class A {
+>   void f() {
+>     assert x
+>         : """
+>              {0}{0}aé
+>
+>         あい あい a\tb a\tb é \n 😀 xxxxxxx word 😀 \n \n yy xxx xxxxxxx xxxxxx あい あい word yy \n あい 😀 a\
+>         """; /* dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd */
+>     throw x;
+>   }
+> }
+
+< class A {
+<"  String[] s = {\"\"\" "
+<     {0}x yit'sé
+<"          \ud83d\ude00\u00e9;  "
+<"\t"
+<"\\u0022z1  "
+<           é ""\uuuu0022 + "b", "b"};
+< }
+<
+! 8:21: illegal unicode escape
+
+<
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+< // x
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+~
+< \uu003b
+<
+! 1:9: did not generate token "\"
+
+< cl\u0061ss \u0041 \u007b
+<   vo\u0069d \u0066\uu0028\uu0029 \u007B
+<"    if\u200b \\uu0028\\u006F instanceof\u00ad /* a comment"
+<         spanning a line */ seale\u0064 s\u200b\u0029 \uu007b\uu007d
+<   \u007D
+< \u007D
+<
+! 4:28: 'sealed' is not allowed here
+
+< \u0063lass \uu0041 \u007B
+<   doub\u006Ce \u0078 \u003D 0x1p-\u0031075\u003b
+< \u007d
+<
+! 2:29: floating-point number too small
+
+< abstra\u0063t \u003B
+<
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+< \u0065num \u0045 \u007B
+! 1:24: reached end of file while parsing
+
+~
+< \uu003B\u001a \u0061\u003B
+! 1:27: did not generate token "\"
+
+< /**
+<  * First line<br>second line<br/>third   line<BR />fourth.
+<  */
+< cla\u0073s \u0041\u007B\u007D
+<
+! 4:1: expected token: 'cla\u0073s'; generated class instead
+
+< /**
+<  * Quote:
+<  * <blockquote>Some quoted
+<  * text here.</blockquote>
+<  * After.
+<  */
+<"cla\u200bss \\u0041\\u007b\\u007D"
+<
+!"7:1: expected token: 'cla\u200bss'; generated class instead"
+
+< \u0063lass \u0041 \u007B\uu007D
+<"\f"
+<
+! 1:1: expected token: '\'; generated class instead
+
+< pa\u0063kage \u0061\u003B
+< \uu007d
+<
+! 2:1: class, interface, enum, or record expected
+
+< \uu003C\u0054 i\u006et x\u200b\u003B
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< \u0065num \u0045 \u007b
+< \u0031 \uu007D
+<
+! 2:1: enum constant expected here
+
+< \uu003b
+< mod\u0075le \u006d \uu007B\u007D
+<
+! 1:1: extraneous semicolon
+
+<"pu\u00adblic mod\\u00adule \\u006D \\u007b\\u007d"
+<
+! 1:9: modifier public not allowed here
+
+< clas\u00ads \uu0041 \u007B \uu001A \uu007D
+<
+! 1:27: reached end of file while parsing
+
+< mo\u0064ule \u006D \uu007B
+<   \u0031
+< \u007D
+<
+! 1:27: '}' expected
+
+< \u0063lass \u0041 \u007B
+<   vo\u00adid \uu0066\u0028\u0029 \u007b
+<"    try\u00ad \\uu007B"
+<       \u0061\u0028\u0029\u003b
+<     \uu007d \uu0063atch \uu0028\u0042
+<         \u005F\u005b\u005d\u0029 \u007B
+<     \u007D
+<   \u007D
+< \u007d
+<
+! 6:9: the underscore keyword '_' is not allowed to be followed by brackets
+
+<"modu\\u200ble a\u200b\\u002e"
+< en\u0075m \uu007b\u007d
+<
+! 2:1: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< publ\uu0069c
+< m\u006fdule \u006d \u007B\uu007d
+<
+! 2:1: modifier public not allowed here
+
+< \uu006d\u006f\u0064\uu0075\u006C\u0065
+< \uu003B
+<
+! 1:39: <identifier> expected
+
+< cla\u00adss \u0041 extend\u0073
+< \uu007B
+< \u007d
+<
+! 2:1: illegal start of type
+
+< clas\u0073 \uu0041\u003c\uu0054 \u007b
+< \uu007D
+<
+! 1:32: > expected
+
+< mod\u0075le \u0061
+<     \u002e
+<     \u007b\u007d
+<
+! 2:11: <identifier> expected
+
+<
+< \u0070ackage \u0061\uu003b
+< \u0069nt \u0078\u003b
+<
+! 2:1: compact source file should not have package declaration
+
+< \uu0065num \u0045 \u007b
+<   \u002c
+< \uu0078
+< \uu007d
+<
+! 2:9: '}' or ';' expected
+
+< modul\u0065 \u0061\uu002e
+<     \u005f \u007B\u007D
+<
+! 2:5: underscore not allowed here
+
+<"\\u0040a\u00ad"
+<     \u002E
+<"    \\u0063lass A\u200b \\u007b\\u007d"
+<
+! 2:11: <identifier> expected
+
+< \uu0069nt \u0078 \u003D \u0031 \uu002B \u003B
+< \u0023
+<
+! 2:1: illegal character: '#'
+
+< \u003C\u0054
+<"v\\u006Fid f\u200b\\uu0028\\u0029 \\uu007B\\uu007d"
+<
+! 1:13: > expected
+
+< abstra\uu0063t /* a comment
+<    spanning a line */ \u003B
+<
+! 2:23: class, interface, annotation type, enum, record, method or field expected
+
+< voi\uu0064 \u0066\u0028\u0029
+< \u005B\uu005D \u007b\u007d
+<
+! 1:30: '{' or ';' expected
+
+< f\u0069nal
+< \u0076\u0061\u0072 x\u200b \u003D \uu0031\u003B
+<
+! 2:1: 'var' is not allowed here
+
+<"\\u0070\\uu0075\\u0062\\u006c\\uu0069\\u0063 pa\u00adckage \\u0061\\u003b"
+<
+! 1:40: class, interface, annotation type, enum, record, method or field expected
+
+< class\u200b \uu0041 \u007b\u007d
+<
+< voi\uu0064 \uu0031
+< \uu0023
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+< cl\u0061ss \u0041 impleme\u006ets record\u200b \uu007b\uu007D
+<
+! 1:35: 'record' is not allowed here
+
+< e\u006Eum \uu0045 \u007b
+<   \uu0041\u003B
+< \u0042 \u007b\u007D
+< \u007d
+<
+! 3:1: enum constant not expected here
+
+< c\uu006Cass \u0041 \u007b
+<   c\u0068ar \u0063 \u003d '😀'\u003B
+< \u007d
+<
+! 2:27: character literal contains more than one UTF-16 code unit
+
+< cla\u0073s \u0041 e\u0078tends \u0079ield\uu005B\u005D \u007B\uu007D
+<
+! 1:42: 'yield' is not allowed here
+
+<"packag\\u0065 a\u200b\\uu002E"
+<     \uu005F\u003b
+<
+<"cl\u00adass \\u0041 \\u007B\\u007D"
+<
+! 2:5: underscore not allowed here
+
+< r\uu0065cord \uu0041\uu0028
+<     \u0041 t\uu0068is\u0029 \u007b\u007D
+<
+! 2:12: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+<
+<"pac\u200bkage \\u0061\\uu003b"
+< \uu0076oid \uu0066\u0028\u0029 \uu007b\uu007d
+<
+! 2:1: compact source file should not have package declaration
+
+< e\u006eum \u0045 \u007b /* a comment
+< spanning a line */ \u0031 \u007D
+<
+! 2:20: enum constant expected here
+
+< cla\u0073s \u0041 \u007B
+<   in\u0074 \u0078 \u003d 0\uu0078\u003B
+< \u007d
+<
+! 2:26: hexadecimal numbers must contain at least one hexadecimal digit
+
+< mo\u0064ule \u006D \u007B /* a directive
+<   is expected */ \u0031
+< \u007D
+<
+! 1:26: '}' expected
+
+<"cla\\u0073s A\u00ad \\uu007B\\u007d"
+< \uu0069f \u0028tr\uu0075e\u0029 \u007B\u007d
+<
+! 2:1: statements not expected outside of methods and initializers
+
+< clas\u0073 A\u200b \u007B
+<   in\uu0074 \u0078 \u003D 1\u005F\u003b
+< \u007d
+<
+! 2:28: illegal underscore
+
+<"c\u200blass \\u0041 \\u007B"
+<   Stri\uu006eg \u0073 \u003D "\u005Cq"\u003B
+< \u007d
+<
+! 2:37: illegal escape character
+
+~
+< \u0063\u006c\u0061\u0073\uu0073 \u0041 \uu007B \u007d
+< \uu003b\uu001A
+< // c
+<
+! 1:1: expected token: '\'; generated class instead
+
+< \u0065\u006e\u0075\u006d \u0045 implemen\u0074s p\u0065rmits \u007B\u007D
+<
+! 1:49: 'permits' is not allowed here
+
+< \u0063\u006c\u0061\uu0073\u0073 \u0041 \u007b
+<"  \\u002F\\uu002a op\u00aden"
+< \u007d
+<
+! 2:3: unclosed comment
+
+< clas\u0073 \u0041 \u007B
+<   in\u0074 \u0078 \uu003D \u0030__18\u003B
+< \u007d
+<
+! 2:29: illegal digit in an octal literal
+
+< cl\u0061ss \u0041 \uu007b
+<"  \\u0064ouble x\u200b \\u003D \\u0031\\u0065\\u003B"
+< \u007d
+<
+! 2:25: malformed floating-point literal
+
+< clas\u0073 \u0041 \u007b
+<   \uu0069nt // the name is missing
+<   \u003b
+< \u007d
+<
+! 2:12: <identifier> expected
+
+<"cl\u200bass A\\u00ad \\u007B"
+<"  in\u00adt"
+<       \uu0040\u0041
+<       \u0078\u003b
+< \uu007d
+<
+! 3:7: illegal start of type
+
+< fin\u0061l /* a comment
+<"spanning a line */ \\u0076ar x\u00ad \\uu003d \\u0031\\u003b"
+<
+! 2:20: 'var' is not allowed here
+
+< \uu0063lass \u0041 \u007b
+<"  vo\\u0069d f\u00ad\\u0028\\uu0041 \\uu0074his\\u002e\\u0074"
+<
+! 3:1: wrong receiver parameter name
+
+< \uu0070\u0061\uu0063\uu006B\u0061\u0067\u0065 \u0061\u002e
+< as\u0073ert\u003B
+<
+! 2:1: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier

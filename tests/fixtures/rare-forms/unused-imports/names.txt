@@ -1,0 +1,393 @@
+# Qualified names, this and keywords where a name is declared
+
+~
+< import x.B; class A { Object o = (B b.c) -> 1; }
+> class A { Object o = (B b.c) -> 1; }
+>\
+
+~
+< import x.B; record A(B b.c) { }
+> record A(B b.c) { }
+>\
+
+~
+< import x.B; class A { void f() { o = (B b.c) -> 1; } }
+=
+
+~
+< import x.B; class A { void f() { record R(B b.c) { } } }
+=
+
+~
+< import x.C; class A { void f() { o = (B @C ... b.c) -> 1; } }
+=
+
+~
+< import x.B; record A(int a) { A { o = (B b.c) -> 1; } }
+=
+
+~
+< import x.B; class A { void f() { o = (B b.c) -> 1; o = (C d.e) -> 1; } }
+> class A { void f() { o = (B b.c) -> 1; o = (C d.e) -> 1; } }
+>\
+
+~
+< import a.B;
+< import a.C;
+< class A { void f() { final switch (B) { } x; } }
+> import a.B;
+> class A { void f() { final switch (B) { } x; } }
+>\
+
+~
+< import a.B;
+< import a.C;
+< class A { void f(switch (a) { case 1 -> B.c; } x) { } }
+> import a.B;
+> class A { void f(switch (a) { case 1 -> B.c; } x) { } }
+>\
+
+~
+< import a.B;
+< import a.C;
+< class A { D<switch (a) { case B b -> 1; }> x; }
+> import a.B;
+> class A { D<switch (a) { case B b -> 1; }> x; }
+>\
+
+~
+< import a.B;
+< import a.C;
+< class A { void f() { x = a instanceof switch (B) { } c; } }
+> import a.B;
+> class A { void f() { x = a instanceof switch (B) { } c; } }
+>\
+
+~
+< import a.B;
+< import a.C;
+< class A extends switch (B) { } { }
+> import a.B;
+> class A extends switch (B) { } { }
+>\
+
+~
+< class A { void f() { try { } catch (Foo[][] /* c */ .x /** e */  @Foo [] e) { } } }
+=
+
+< class A { void f() { try { } catch (a<y, int[]>[ ][ ]
+< .Foo e) { } } }
+! 1:54: <identifier> expected
+
+< class A { class C { C(final int. /* c */ B<? extends @x("xxxxxxxxxxxxxxxxxxxxxx") C>[] A . this) { } } }
+=
+
+< interface A { int f(
+< @A final Foo<B> /** e */ .Foo<B>.a<B>
+< .a p) throws E; }
+=
+
+~
+< class A { void f() { try { } catch (@A final a
+<
+< [ ][].B<B, int[]>. // d
+< Averyveryverylongnameindeed e) { } } }
+=
+
+< class A { void f(x this, final y[] /** e */  @x ... p) { } }
+=
+
+~
+< class A { void f() { try { } catch (final int.a e) { } } }
+=
+
+< class A { void f( // d
+< final @X(new B() { int d; }) B.a q[ ] /** e */ []) { } }
+=
+
+< class A { void f(@A final int /* c */ .Foo @X(new B() { int d; }) [] ... /* c */  p) { } }
+=
+
+~
+< class A { void f() { try { } catch (B
+< [ ].Someotherlongishtypename<B> // d
+< .Foo<? extends @y(@Foo("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")) C> /** e */  @a [] e) { } } }
+=
+
+< class A { Object o = (@a x<B> /* c */ [].a<a, int[]>[][] q) -> 1; }
+! 1:41: <identifier> expected
+
+< record R( /** e */ final B /* c */ [ ] averylongparametername
+< ) { }
+! 1:20: record components cannot have modifiers
+
+< record R(Foo // d
+< .Someotherlongishtypename averylongparametername[][]) { }
+! 2:49: legacy array notation not allowed on record components
+
+< class A { void f( a<? extends @y({1, 2}) @B C> /** e */ []. /** e */ B[] q[] []) { } }
+! 1:59: <identifier> expected
+
+< class A { void f(Someotherlongishtypename @X(new B() { int d; }) [] this,B<B>
+< []. // d
+< a[] @x [] p[],@Foo({1, 2}) @y int
+<
+< [ ] q,Foo[][ ] /** e */  p) { } }
+! 2:3: <identifier> expected
+
+< record R(final B[][ ] p) { }
+! 1:10: record components cannot have modifiers
+
+< record R(final int[] p
+< ) { }
+! 1:10: record components cannot have modifiers
+
+< class A { A(int ... p
+<
+< ) { } }
+=
+
+< interface A { int f(final @x int /** e */  averylongparametername @y(@y({1, 2}) @y) // d
+<  [][]
+< ) throws E; }
+! 1:80: ')' expected
+
+< record R(@A final int
+<
+< [] ... p) { }
+! 1:10: record components cannot have modifiers
+
+~
+< class A { void f() { try { } catch (@A final int /** e */ .@B a.@Averyveryverylongnameindeed({1, 2}) @Someotherlongishtypename x
+< . /** e */ @Averyveryverylongnameindeed({1, 2}) @a B e) { } } }
+=
+
+< class A { void f( /* c */ final int  q) { } }
+=
+
+< record R(final @a("xxxx") int.y q /** e */ ) { }
+! 1:10: record components cannot have modifiers
+
+< class A { Object o = (x<B, int[]> @Someotherlongishtypename(@Foo("")) [].@a("xxxxxxxxxxxxxxxxx") y<Someotherlongishtypename, int[]>[ ] ... p) -> 1; }
+! 1:73: ',', ')', or '[' expected
+
+< class A { Object o = (
+< int[][][ ] /* c */  ... p) -> 1; }
+=
+
+< class A { Object o = (final @y("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") int @y("xxxxxxxxxxxxx") [] // d
+<  ... // d
+<  p /** e */ ) -> 1; }
+=
+
+~
+< class A { void f() { try { } catch (y [].Someotherlongishtypename<B>.Foo<? extends @Foo(@X(new B() { int d; })) C>. /* c */ Foo<? extends @Foo C> e) { } } }
+=
+
+< class A { boolean b = o instanceof R(B<B>[] /** e */ .B e); }
+! 1:44: <identifier> expected
+
+< class A { void f(y<a, int[]>[][].@Foo B.Foo<B>[ ] this) { } }
+! 1:33: <identifier> expected
+
+< class A { A(final @B B<B>[ ]. /* c */ y
+< [ ]
+<
+<  @a [] p // d
+< ) { } }
+! 1:29: <identifier> expected
+
+~
+< import x.B;
+< void f(@X(f()) var[] this) { record R(@X(1) var b @X(1) [] [], var a.this.this) { } }
+! 2:70: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< import x.a;
+<"<T> @X(() -> { try (A r = x -> 1) { } catch (@X((static var , static var "
+! 2:57: modifier static not allowed here
+
+~
+< import x.b;
+< record A(enum ... this, @X A a..b) { { x(); } }
+! record components cannot have modifiers (...)
+
+~
+< import x.b;
+< Object o = (yield ,, enum b[],, int[]... b) -> a.b;
+! 2:22: modifier enum not allowed here
+
+~
+< <T> @X(new A() { record R(@X(() -> { try { } catch (@X var[] | A<?>[] | var[] b) { ; } }) A @X [] b, A.@X B a.b, static int @X ... b) { } }) void f() { }
+! 1:114: record components cannot have modifiers
+
+< class A { record R(@X void b, yield this) { } }
+! 1:31: 'yield' is not allowed here
+
+~
+< void f(int a, A b.c) { try { } catch (final @X record | yield | int record.a) { try { } catch (/** @deprecated */ var[] a.b) { record R(int b,final @X int[]... a.this.this) { } } } }
+! 1:143: record components cannot have modifiers
+
+~
+< void f(A this) { record R(var... this, @X var b) { } }
+! 1:34: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< record R(@X yield b, var[] ) { }
+! 1:13: 'yield' is not allowed here
+
+< class A { record R(@X int _,, stati
+! 1:27: underscore not allowed here
+
+< import x.b;
+<"record A(var _, @X(b.c) "
+! 2:10: 'var' is not allowed here
+
+~
+< import x.B;
+< record A(void ... yield.b, final record a.<b>c) {  }
+! 2:19: varargs parameter must be the last parameter
+
+~
+< record A(@X(1) A @X [] a.record, A @X [] .
+! 1:43: reached end of file while parsing
+
+< import x.B;
+< record A(final final enum b @X [
+! 2:16: repeated modifier
+
+~
+< <T> @X((record ... a.var) -> { }) void f() { }
+! 1:9: 'record' is not allowed here
+
+~
+< import x.b;
+< record A(/** @deprecated */ var b,var var.a,/** @deprecated */ var
+! record components cannot have modifiers (...)
+
+< record A(var ) {  }
+! 1:10: 'var' is not allowed here
+
+< import x.B;
+< class A { record R(static var b) { } }
+! 2:20: record components cannot have modifiers
+
+~
+< import x.B;
+< <T> @X((int var.a) -> a.b) void f() { }
+> <T> @X((int var.a) -> a.b) void f() { }
+>\
+
+~
+< <T> @X((final var this , var... b) -> { }) void f() { }
+! 1:19: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< record A(void this) {  }
+! 1:15: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< import x.b;
+< record A(final yield[]... b, A record.a) {  }
+! 2:10: record components cannot have modifiers
+
+< import x.B;
+< class A { void f(int a, A b.c) { try { } catch (@X(1) A[] | void | int record.a) { try { } catch (a.B | void b) { try { } catch (yield b @X(1) [] []) { for (A a : c) { } } } } } }
+! 2:130: 'yield' is not allowed here
+
+~
+< <T> @X((@X(1) A @X ... _, final A ... ) -> a.b) void f() { }
+! 1:24: varargs parameter must be the last parameter
+
+< import x.b;
+< record A(@X((@X(a) int b, int ... _.a) -> { }) v
+! 2:36: ',', ')', or '[' expected
+
+~
+< import x.a;
+< <T> @X((int b, int a.assert) -> a.b) void f() { }
+! 2:22: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< import x.B;
+< record A(@X(x instanceof A(int a, var b)) yield _) {  }
+! 2:43: 'yield' is not allowed here
+
+~
+< record A(/** @deprecated */ int b, @X((final @X int b @X(1) [] [],, static int[]... b,, @X int a.assert) -> { }) int b, int a.var) { Object o = x instanceof A(int a, var b.c); }
+! record components cannot have modifiers (...)
+
+~
+< import x.a;
+< <T> @X((int a., final final int a.b.c) -> 1) void f() { }
+! 2:23: repeated modifier
+
+< record A(int , final @X int b) {  }
+! 1:13: <identifier> expected
+
+< record A(A a, final A @X [] F, A... B) {  }
+! 1:15: record components cannot have modifiers
+
+< import x.B;
+< import x.C;
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< record A(A a, A B.a) { { try { } catch (@M B B) {  } } }
+! 7:24: instance initializers not allowed in records
+
+< import x.B;
+< import x.D;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { void f(@X(() -> { try { } catch (A<E> | A C.G) {  } }) int a) { } { x(); } }
+! 6:56: wrong receiver parameter name
+
+< import x.B;
+< import x.C;
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { void f(@X((final B a, @G(1) final a.D C, @M C.F
+< var, A @Y ... var) -> C.x) int a) { } Object o = D.g(); }
+> import x.B;
+> import x.C;
+> import x.G;
+> class A { void f(@X((final B a, @G(1) final a.D C, @M C.F
+> var, A @Y ... var) -> C.x) int a) { } Object o = D.g(); }
+>\
+
+< import x.C;
+< import x.D;
+< class A { record R(A a, final int B.F) { } }
+! 3:25: record components cannot have modifiers
+
+< import x.B;
+< import x.C;
+< record A(int a, a.D G.F.C.a, int
+< x) { Object o = 1; }
+! 4:13: field declaration must be static (...)
+
+< import x.D;
+< import x.G;
+< record A(A a, @G(1) final int a) { void f() { x(); } }
+! 3:15: record components cannot have modifiers
+
+< import x.C;
+< import x.G;
+< class A { record R(int a, C.F B, @M A a.C, final @Y A C.B.D) { } }
+! 3:44: record components cannot have modifiers
+
+< import x.E;
+< import x.F;
+< import x.G;
+< class A { { try { } catch (A | int | A[] G.x) { o = D.g(); } } }
+> import x.G;
+> class A { { try { } catch (A | int | A[] G.x) { o = D.g(); } } }
+>\
+
+< import x.B;
+< import x.C;
+< import x.E;
+< import x.G;
+< record A(int a, @M @Y A F, @M(b = E.x) B var.E.E, a.D
+< B) { { x(); } }
+! 6:6: instance initializers not allowed in records

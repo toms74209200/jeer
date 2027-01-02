@@ -1,0 +1,6032 @@
+# Markdown comments
+
+< /// 1. ~~~;~b&#13;&amp;amp;amp;amp;amp;amp;amp;amp;amp;amp;#xF0000;
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+<"/// ```` &#x1F600;\ue800\\?\ue600"
+< /// ````
+< class A {}
+<
+>"/// ````\ud83d\ude00\ue800?\ue600"
+> /// ````
+> class A {}
+
+<"/// > ~~~~&#x1F600;\\\\\ue600\ta"
+< /// > ~~~~
+< class   A { int x = "?"; }
+<
+> /// >
+> /// >
+>"/// > ~~~~\ud83d\ude00\\\ue600\ta"
+> /// > ~~~~
+> class A {
+>   int x = "?";
+> }
+
+< /** a &amp;amp;#9; */
+<"/// ```b\\&\t?&amp;amp;amp;amp;amp;quest;"
+< /// int a;
+< /// ```
+< interface I {}
+<
+> /** a &amp;amp;#9; */
+>"/// ```b&\t??"
+> /// int a;
+> /// ```
+> interface I {}
+
+<"/// ```&#xF8FF;&amp;amp;amp;b\ue600&#55357;"
+<"/// ```&#xE7FF;\t&#x110000;"
+< /// ```
+< ///
+<"/// ~~~ \udb80\udc00``\udb80\udc00&#32;&amp;#92;?"
+< /// x
+< void main() {}
+<
+>"/// ```\uf8ff&b\ue600?"
+>"/// ```&#xE7FF;\t&#x110000;"
+> /// ```
+> ///
+>"/// ~~~\udb80\udc00``\udb80\udc00 ?"
+> /// x
+> /// ~~~
+> void main() {}
+
+<"/// ~~~~ \t`\\\\"
+< /// x
+< /// ~~~~
+< ///
+<"/// - ~~~`\t\ue600x y&#126;&#92;"
+< ///   x
+< ///   y
+< ///   ~~~
+< class   A { int x = "?"; }
+<
+> /// ~~~~`\
+> /// x
+> ///
+> /// ~~~~
+> ///
+>"/// - ~~~` \ue600x y&#126;&#92; x y"
+> ///
+> ///   ~~~
+> ///   ~~~
+> /// ~~~~
+> class A {
+>   int x = "?";
+> }
+
+< /// - ~~~~\?\&&
+< ///   x
+< ///
+< class A {}
+<
+> /// -
+>
+> /// ~~~~?&&
+> /// x
+> /// ~~~~
+> class A {}
+
+< /** a &#XDE00; */
+< /// ~~~ #&#xF000;&#xDE00;`?
+< /// ~~~
+< interface I {}
+<
+> /** a &#XDE00; */
+>"/// ~~~#\uf000?`?"
+> /// ~~~
+> interface I {}
+
+< import p.N;
+<"/// ~~~~x y##\\&\ue800"
+< /// x
+< /// ~~~~
+< /// after
+<
+>"/// ~~~~x y##&\ue800"
+> /// x
+> /// ~~~~
+> ///
+> /// after
+
+< /// ~~~;&Tab;;
+< /// x
+< /// ~~~
+<"/// - ~~~~?\tx y"
+< ///   int a;
+< /// ~~~~#
+< /// int a;
+< /// ~~~~
+< ///
+<
+>"/// ~~~;\t;"
+> /// x
+> /// ~~~
+> ///
+>"/// - ~~~~?\tx y"
+> ///   int a;
+> ///   ~~~~
+> ///
+> /// ~~~~#
+> /// int a;
+> /// ~~~~
+
+< /// ````~&#;
+< /// ````
+< class A {}
+<
+> /// ````~&#;
+> ///
+> /// ````
+> /// ````
+> class A {}
+
+< /** a &#10; */
+<"/// ~~~\ue600;&#XDE00; ;"
+< /// x
+< /// ~~~
+< /// after
+< interface I {}
+<
+> /** a &#10; */
+>"/// ~~~\ue600;? ;"
+> /// x
+> /// ~~~
+> ///
+> /// after
+> interface I {}
+
+<"/// > ~~~\u00e9? "
+< /// > x
+< /// > y
+< /// > ~~~
+<
+> /// >
+> /// >
+> /// > ~~~é?
+> /// > x
+> /// > y
+> /// > ~~~
+
+< package p;
+< /// ~~~~&bsol;??`
+< /// x
+< /// ~~~~
+< ///
+<
+=
+
+< /// ```#&#xF0000;😀
+< /// x
+< /// ```
+< ///
+<"class A { String s = \"\ue000\"; }"
+< /// 1. ```&#13;&grave;&amp;amp;amp;amp;#XDE00;
+< ///    x
+< ///    ```
+< class B {}
+<
+! 11:1: illegal character: '`'
+
+< import p.N;
+< /// ~~~~ &amp`&amp;#xF8FF;
+< /// ~~~~
+< ///
+< /// ````&#32;\;&\\
+< /// ~~~&bsol;``&amp;amp;b
+< /// x
+< /// ~~~
+< ///
+<
+>"/// ~~~~&amp`\uf8ff"
+> /// ~~~~
+> ///
+> /// ````;&\
+> /// ~~~&bsol;``&amp;amp;b
+> /// x
+> /// ~~~
+> /// ````
+
+< class A {
+<"/// - ~~~ \ue800?\u00e9~"
+< ///   x
+< ///
+< int x;
+< /// ```\
+< /// int a;
+< /// ```
+< /// ```` ?
+< /// x
+< /// ````
+< ///
+< /// ```&#92;~&#x1F600;&amp;amp;b😀
+< /// x
+< /// y
+< /// ```
+< void f() {}
+< }
+<
+> class A {
+>   /// -
+>
+>"  /// ~~~\ue800?\u00e9~"
+>   /// x
+>   /// ~~~
+>   int x;
+>
+>   /// ```\
+>   /// int a;
+>   /// ```
+>   ///
+>   /// ````?
+>   /// x
+>   /// ````
+>   ///
+>   /// ```~😀&b😀 x y
+>   ///
+>   /// ```
+>   /// ```
+>   void f() {}
+> }
+
+< import p.N;
+< /// ~~~~ &AMP;#`
+< /// ~~~~
+< ///
+< /// ~~~~&`
+< /// x
+< /// y
+<
+> /// ~~~~&#`
+> /// ~~~~
+> ///
+> /// ~~~~&`
+> /// x
+> /// y
+> /// ~~~~
+
+< /** a &#xDE00; */
+< /// ```\\ &NewLine;&amp&Tab;
+< /// x
+< interface I {}
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+< package p;
+<"/// ```\ue000\ud83d\ude00#&#xE7FF;"
+< /// ```
+< /// ~~~ &#96;
+< /// x
+< /// y
+< /// ~~~
+< ///
+<
+=
+
+< import p.N;
+< import q.M;
+< /// ~~~&#x10FFFF;&#10;&zzz;\\`
+< /// ~~~
+< /// after
+< class A { N n; }
+<
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+< /** a &#x1234567; */
+<"/// ~~~~#\ue000&#x5C;~&amp;amp;amp;amp;amp;amp;amp;amp;#x5C;"
+< /// ~~~~
+< /// ~~~~ &NewLine;\?\&~
+< /// x
+< /// y
+< /// ~~~~
+< /// after
+< interface I {}
+<
+! 6:1: class, interface, annotation type, enum, record, method or field expected
+
+<"/// - ~~~~&#xDFFF;& "
+< ///   x
+< ///   y
+< ///   ~~~~
+< ///
+<"/// 1. ~~~&nbsp;&#13;&#12345678;\t&#9;"
+< ///    x
+< ///    y
+<
+! 9:1: class, interface, annotation type, enum, record, method or field expected
+
+<"/// ~~~\\\t"
+< /// x
+< /// y
+< ///
+< class A {}
+<
+> /// ~~~\
+> /// x
+> /// y
+> /// ~~~
+> class A {}
+
+< import p.N;
+< /// ```;
+< /// ```
+< /// after
+<
+> /// ```;
+> /// ```
+> ///
+> /// after
+
+<"/// 1. ````\ue800 "
+< ///    ````
+< void main() {}
+<
+> /// 1.
+>
+>"/// ````\ue800"
+> /// ````
+> void main() {}
+
+<"/// ``` \t;#"
+< /// x
+< /// ```
+< void main() {}
+<
+> /// ```;#
+> /// x
+> /// ```
+> void main() {}
+
+< import p.N;
+<"/// ~~~~ \\\\#a?\ue000"
+< /// x
+< /// y
+< /// ~~~~
+<
+>"/// ~~~~#a?\ue000"
+> /// x
+> /// y
+> /// ~~~~
+
+< /// ```&amp;amp;amp;#32;\?;
+< /// ```
+< ///
+< class A {}
+<
+> /// ```?;
+> /// ```
+> class A {}
+
+< import p.N;
+< /// ~~~&amp;😀~
+< /// x
+< /// y
+< /// ~~~
+< ///
+<
+> /// ~~~&😀~
+> /// x
+> /// y
+> /// ~~~
+
+< /// - ~~~~ &#xDE00&amp;#56832;&amp;amp;AMP;
+< ///   x
+<
+> /// -
+>
+> /// ~~~~&#xDE00?&
+> /// x
+> /// ~~~~
+
+<"/// ```&amp;amp;b\t\\?"
+< /// int a;
+< /// after
+< class A {}
+<
+>"/// ```&b\t?"
+> /// int a;
+> /// after
+> /// ```
+> class A {}
+
+< class A { void f(
+< /// - ```#~
+< ///   x
+< ///
+< int x) {} }
+<
+> class A {
+>   void f(
+>       /// - ```#~
+>       ///   x
+>       ///
+>       int x) {}
+> }
+
+< /// - ~~~ \&#&#10;&amp;amp;
+< ///   x
+< ///
+< void main() {}
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+< package p;
+<"/// ```&frac12;&&#xDE00\t&#13;"
+< /// x
+< /// ```
+< ///
+<
+=
+
+< /// ~~~~ &nbsp;&#96;\?#
+< /// x
+< /// ~~~~
+< class   A { int x = "?"; }
+<
+>"/// ~~~~\u00a0`?#"
+> /// x
+> /// ~~~~
+> class A {
+>   int x = "?";
+> }
+
+< /** a &#; */
+< /// ```\?&#9;&lt;&&#XDE00;
+< /// ```
+< ///
+< interface I {}
+<
+> /** a &#; */
+>"/// ```?\t<&?"
+> /// ```
+> interface I {}
+
+< /// ````&amp;amp;NewLine;&#92;&#13;
+< /// int a;
+< /// ````
+< class A {}
+<
+! 2:1: illegal character: '\'
+
+< import p.N;
+< import q.M;
+< /// ```&#x100000;&#10;?
+< ///
+< class A { N n; }
+<
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+< /// > ``` &gt;&#13;&#x5C;
+< /// > int a;
+< /// > ```
+< /// after
+< void main() {}
+<
+! 4:1: illegal character: '\'
+
+< /// ````&amp;&amp;
+< /// x
+< /// ````
+<"/// - ``` &#13;&#96;&amp;b\ue800&nbsp;"
+< ///   ```
+< ///
+<
+! 6:1: illegal character: '`'
+
+< import p.N;
+< /// ~~~~`\&;&amp;amp;amp;amp;amp;amp;amp;amp;amp;quot;\?&#x5C;
+< /// ~~~~
+<
+> /// ~~~~`\&;&amp;amp;amp;amp;amp;amp;amp;amp;amp;quot;\?&#x5C;
+> ///
+> /// ~~~~
+> /// ~~~~
+
+< package p;
+< /// ``` &#xDE00;&#x100000;~
+< /// x
+< /// ```
+< ///
+< /// ``` &amp;frac12;#?
+< /// x
+< /// ```
+< ///
+<
+=
+
+< import p.N;
+< /// ```&#x100000;&#13;&amp;amp;amp;amp;amp;amp;amp;amp;amp;amp;amp;quot;
+< /// ```
+< /// after
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { void f(
+<"/// ~~~~ &amp;ngE;#\t&amp;amp;amp;amp;amp;amp;amp;amp;amp;amp;b"
+< /// int a;
+< int x) {} }
+<
+> class A {
+>   void f(
+>"      /// ~~~~ &amp;ngE;#\t&amp;amp;amp;amp;amp;amp;amp;amp;amp;amp;b"
+>       /// int a;
+>       int x) {}
+> }
+
+< /// ``` &NewLine;&#xD83D;
+< /// x
+< class A { String s = "?"; }
+< /// 1. ~~~&nbsp;
+< ///    int a;
+< ///    ~~~
+< class B {}
+<
+! 2:1: illegal character: '\ud83d'
+
+< class A {
+< /// ~~~~&#12345678;&#55357;
+< ///
+< int x;
+< /// ``` b&NewLine;&amp;#xE000;
+< /// x
+< /// y
+< /// ```
+< void f() {}
+< }
+<
+! 7:1: illegal start of type
+
+< import p.N;
+< /// 1. ```\&&#;
+< ///    x
+< ///    y
+< ///    ```
+< /// - ````&#xDE00#&grave; &#13;
+< ///   x
+< ///   y
+< ///   ````
+<
+> /// 1.
+>
+> /// ```&&#;
+> /// x
+> /// y
+> /// ```
+> ///
+> /// - ````&#xDE00#` x y
+> ///
+> ///   ````
+> ///   ````
+
+< class A {
+< /// ~~~&amp;NewLine;&#32;\?
+< /// int a;
+< int x;
+< /// - ```&#96;
+< ///   x
+< ///   y
+< ///   ```
+< /// after
+< void f() {}
+< }
+<
+! 3:2: illegal start of type
+
+< /// ```&#x5C;&#x;
+< /// x
+< /// y
+< /// ```
+< /// after
+< /// 1. ````&#xF000;
+< /// ~~~&#10;\
+< /// int a;
+< /// ~~~
+< /// after
+< class A {}
+<
+! 11:1: illegal character: '\'
+
+< /** a &#32; */
+< /// ~~~&#126;&#xDFFF;
+< /// x
+< /// y
+< /// ~~~
+< ///
+< /// ~~~#java
+< /// ~~~
+< /// ```&#10;b&#x110000;
+< /// int a;
+< ///
+< interface I {}
+<
+! 11:2: illegal character: '\ufffd'
+
+< class A {
+< /// ~~~~&#x0;&amp;amp;b&#126;
+< /// x
+< /// y
+< /// ~~~~
+<"/// ```` \ue600\ue600"
+< /// x
+< /// y
+< int x;
+< /// ``` \?~
+< /// int a;
+< /// ```
+< /// after
+< void f() {}
+< }
+<
+> class A {
+>   /// ~~~~�&b~
+>   /// x
+>   /// y
+>   /// ~~~~
+>   ///
+>"  /// ````\ue600\ue600"
+>   /// x
+>   /// y
+>   /// ````
+>   int x;
+>
+>   /// ```?~
+>   /// int a;
+>   /// ```
+>   ///
+>   /// after
+>   void f() {}
+> }
+
+< class A {
+< /// - ```&amp;NewLine;&#;😀
+< ///   ```
+< ///
+< int x;
+< /// ~~~ ?&#xF0000;&#xE000;a;
+< /// x
+< /// y
+< /// ~~~
+< /// ~~~~ &Tab;
+< /// x
+< /// ~~~~
+< void f() {}
+< }
+<
+! 6:1: illegal start of type
+
+< class A { void f(
+< /// ```` &amp;amp;amp;b\~
+< /// x
+< /// y
+< ///
+< /// - ```x y
+< ///   x
+< ///   y
+< ///   ```
+< /// ~~~ &#xF8FF;x y
+< /// int a;
+< /// ~~~
+< ///
+< int x) {} }
+<
+> class A {
+>   void f(
+>       /// ```` &amp;amp;amp;b\~
+>       /// x
+>       /// y
+>       ///
+>       /// - ```x y
+>       ///   x
+>       ///   y
+>       ///   ```
+>       /// ~~~ &#xF8FF;x y
+>       /// int a;
+>       /// ~~~
+>       ///
+>       int x) {}
+> }
+
+< class A {
+< /// ~~~?x y&amp;amp;amp;b\&
+< /// ~~~
+< ///
+<"/// ```\ue000"
+< /// ```
+< ///
+< int x;
+< /// ```\&?
+< /// ```
+< /// ```&amp;amp;amp;amp;nbsp;\\&#126;
+< /// x
+< void f() {}
+< }
+<
+> class A {
+>   /// ~~~?x y&b&
+>   /// ~~~
+>   ///
+>"  /// ```\ue000"
+>   /// ```
+>   int x;
+>
+>   /// ```&?
+>   /// ```
+>   ///
+>"  /// ```\u00a0~"
+>   /// x
+>   /// ```
+>   void f() {}
+> }
+
+< import p.N;
+< import q.M;
+<"/// ~~~\t#"
+< /// x
+< /// ~~~x y`&#126;&amp;amp;amp;amp;#x2028;
+< /// x
+< /// y
+< /// ~~~
+< /// ~~~ &quot;&#96;
+< /// int a;
+< /// ~~~
+< ///
+< class A { N n; }
+<
+> import p.N;
+>
+> /// ~~~#
+> /// x
+> /// ~~~x y`&#126;&amp;amp;amp;amp;#x2028;
+> /// x
+> /// y
+> /// ~~~
+> ///
+> /// ~~~"`
+> /// int a;
+> /// ~~~
+> class A {
+>   N n;
+> }
+
+< import p.N;
+< import q.M;
+<"/// 1. ``` \ud83d\ude00\udb80\udc00"
+< ///    x
+< ///    y
+< ///    ```
+< /// ``` &NewLine;&amp;amp;amp;amp;amp;amp;amp;amp;amp;amp;amp;#xF8FF;
+< /// x
+< /// ```
+< class A { N n; }
+<
+! 12:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A {
+<"/// ```&lt;&zzz;&#xDE00\ue000"
+< /// int a;
+< /// ```
+< ///
+< /// ````\
+< /// x
+< /// y
+< /// ````
+< ///
+< int x;
+< /// - ~~~x y
+< ///   int a;
+< ///
+<"/// ```` "
+< /// x
+< /// ````
+< void f() {}
+< }
+<
+> class A {
+>"  /// ```<&zzz;&#xDE00\ue000"
+>   /// int a;
+>   /// ```
+>   ///
+>   /// ````\
+>   /// x
+>   /// y
+>   /// ````
+>   int x;
+>
+>   /// -
+>
+>   /// ~~~x y
+>   /// int a;
+>   ///
+>   /// ~~~
+>   ///
+>   /// ````
+>   /// x
+>   /// ````
+>   void f() {}
+> }
+
+<"///   \t> \t="
+< ///  + [a]: b "t"
+<
+=
+
+< class A {
+<"/// +  \t-|-"
+<"///  \t10) a|b"
+< A() {}
+< }
+<
+> class A {
+>   /// +  -|- 10) a|b
+>   A() {}
+> }
+
+< /// _ _ _
+<"/// >>1.\t _ _ _"
+< interface A {}
+<
+=
+
+< /// >  * <p>
+<"///    *\ta"
+< /// ===
+<"/// 3)\t\t***"
+< enum A { X }
+<
+! Range [5, 3) out of bounds for length 3 (...)
+
+<"/// >\t\"t\""
+< ///   ---
+<"/// >\t[a]:"
+< record A(int x) {}
+<
+=
+
+<"/// > \t+   -"
+< ///   >[N1]
+< interface A {}
+<
+! com.google.common.base.VerifyException (...)
+
+<"/// >\t- \t"
+<"/// \t# h"
+< enum A { X }
+<
+! com.google.common.base.VerifyException (...)
+
+<"/// 10) \t[a"
+<"///>\t    abc"
+<"/// 10.\t[a"
+< record A(int x) {}
+<
+! Range [7, 6) out of bounds for length 6 (...)
+
+< class A {
+<"/// >\t1. ---"
+<"/// > \t<p>"
+<"/// >\t- - -"
+< A() {}
+< }
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< ///     =
+< ///123.     >ab
+<"///      \t```"
+< class A {}
+<
+> ///     =
+> ///123.     >ab
+>"///      \t```"
+> class A {}
+
+<"/// >\t>\t1) a"
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< class A {
+<"///   >\t-   3) _ _ _"
+<"///      \t>+  [a"
+< int x;
+< }
+<
+! com.google.common.base.VerifyException (...)
+
+< /// >`a`
+< package a;
+<
+> /// > `a`
+> package a;
+
+<"///   "
+<"/// 10)   > \t"
+<
+< /// ># h
+< /// +  ---
+<"///   "
+<"/// 1) >\t```"
+< ///    >-
+< class A {}
+<
+> ///
+> /// 10)   >
+>
+> /// ># h
+> /// +  ---
+> ///
+>"/// 1) >\t```"
+> ///    >-
+> class A {}
+
+< class A {
+<"/// +\ta"
+< class B {}
+< }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"///+     - >\tabc d"
+< @X class A {}
+<
+>"///+     - >\tabc d"
+> @X
+> class A {}
+
+< ///  ---
+< ///[a]: b "t"
+< class A {}
+<
+=
+
+< /// `a`
+<"///  \t-\t---"
+< /// >  >* [a]:
+<
+> /// `a` - ---
+> /// > >
+> /// > > * [a]:
+
+< class A {
+<"///  \t>==="
+< void f() {}
+< }
+<
+> class A {
+>   /// > ===
+>   void f() {}
+> }
+
+< enum A {
+<"///\t><p>"
+<"///     10.\t>  [a"
+< X }
+<
+> enum A {
+>"  ///\t><p>"
+>"///     10.\t>  [a"
+>   X
+> }
+
+< /// >"t"
+< class A {}
+<"/// >\t>[a]:"
+< class B {}
+<
+> /// > "t"
+> class A {}
+>
+> /// >
+> /// > > [a]:
+> class B {}
+
+< /// 1. [a
+< /// >  -
+<"/// >\t>  \"t\""
+< enum A { X }
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A {
+<"/// 3)  \t1.\t"
+<"/// >\t>  - \t[a"
+< int x;
+< }
+<
+! Range [8, 7) out of bounds for length 7 (...)
+
+<"///     >  >\tabc d"
+<"///  \t>\t"
+< ///"t"
+<"///\t abc d"
+<"///   \t1.\t***"
+<
+>"///     >  >\tabc d"
+>"///  \t>"
+> ///"t"
+>"///\t abc d"
+>"///   \t1.\t***"
+
+< import p.N1;
+<"/// \t* >\t>\t\"t\""
+<"///   \t>_ _ _"
+< /// - - -
+< class A {}
+<
+>"/// \t* >\t>\t\"t\""
+>"///   \t>_ _ _"
+> /// - - -
+> class A {}
+
+<"/// >  >\t-"
+<"///  > \t[a"
+< ///`a`
+<"///     +\t>10.  \"t\""
+< /// [a]: b "t"
+< interface A {}
+<
+! com.google.common.base.VerifyException (...)
+
+<"///  123.\t>\t-"
+<"/// >\t>\tb"
+<"///    >\t>\t> ab"
+<"///   \t* \ta|b"
+< ///       - ***
+< package a;
+<
+! com.google.common.base.VerifyException (...)
+
+<"/// \t> 10.\t ="
+<"///    10.  \tabc"
+< ///   10.   123. -
+<"///    >\t10. >\tab"
+<"/// \t> - [a]:"
+< record A(int x) {}
+<
+! 7:1: class, interface, annotation type, enum, record, method or field expected
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// {@return | a | b |
+< /// |---|---|
+< /// | [![!x][N1]\][N3] |}
+< class A {
+< /// @author > [`x`
+< /// > ](N2)
+< ///
+< /// @since 1. [N3]: <x y>
+< ///    "\"
+< ///    ***
+< /// @serialField a N3
+< int x;
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// - _[\[`][N2]_
+< ///   ---
+< ///
+< /// - # [** [{@@}\\ <!-- x -->][N2]][N1]
+< enum A { X }
+<
+> import p.N1;
+> import p.N2;
+>
+> /// - _[\[`][N2]_
+> ///   ---
+> ///
+> /// - # [** [{@@}\\ <!-- x -->][N2]][N1]
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @serialField a N3 {@index q [_x_
+< /// !x](y z) [[
+<"/// *][N1] "
+< /// ]()}
+< /// @deprecated | a |
+< /// |---|---|
+< /// | ![!\\\ &#32;][N1] |
+< class A {}
+<
+> import p.N1;
+> import p.N3;
+>
+> /// @serialField a N3 {@index q [_x_ !x](y z) [[ *][N1] ]()}
+> ///
+> ///     @deprecated | a |
+> /// |---|---|
+> /// | ![!\\\ &#32;][N1] |
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @foo    [x
+< /// y]: x
+< ///    (y | z
+< /// |---|---|) z
+< /// > x
+< ///
+< /// > - ![*[x*][N1]
+< /// >   *][N2
+< /// >   ] _[
+< /// >   ][N2]
+< ///
+<"/// @param c {@foo ![ "
+< /// \*\\\
+< /// ][N1]}
+< /// @serialField a N3
+< int x;
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// ~~~
+< /// [][N1]
+< /// ~~~
+< /// @param c > {@code # [['](y)y z][N1] #}
+< /// @serialField a N3
+< void f(int x) {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @foo {@summary [d]:x
+< /// "\""  }
+< /// > [
+< ///  '][N1#f(\[\])]
+< ///
+< record A(int x) {}
+<
+> /// @foo {@summary [d]:x "\"" }
+> ///   > [ '][N1#f(\[\])]
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// | a |
+< /// |---|---|
+< /// | [[[\\](y)](y)\![*![x\](y)\\\*][N3#f(N1,\N1)]]() |
+<"/// @throws N3 {@summary [[  "
+<"/// \\*  "
+< /// ][N3]![ ][N2]
+< /// ][N2]}
+< ///
+< /// @author - {@link N3 [<http://x>\\
+< /// ][N3]}
+< enum A { X }
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// {@foo    [d]: <x y>
+< /// [N1]: y
+< /// '[N1]'
+< /// w
+< /// ===}
+< ///
+< /// - **['\\\
+< /// ***x***][N1]**
+< record A(int x) {}
+<
+> import p.N1;
+>
+> /// {@foo [d]: <x y> [N1]: y '[N1]' w ===}
+> ///
+> /// - **['\\\
+> ///   ***x***][N1]**
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"/// @deprecated    []: x  "
+< ///    '\'' z
+< /// w
+< ///
+< /// [`<b>][N1]
+< /// @serialField a N3
+< int x;
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// | a |
+< /// |---|---|
+<"/// | [![x]\t {@@}][x y] |"
+< /// @serialField a N3
+< class A {}
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @deprecated - {@link N3 [![[
+<"///   \u00a0\\\\\\"
+< ///   ][N2]\\
+<"///   ][N3]\t][N1]}"
+< ///
+< /// @foo > {@return [d]:
+< /// > x
+< /// > (\))
+< /// > ---}
+< record A(int x) {}
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// [d]: x
+< /// 'y' z
+< ///
+< /// @foo > []:x
+< /// > "[][N2]" z
+< /// > w
+< class A {
+< /// @deprecated > - ***
+< ///
+< int x;
+< }
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @see N3 > [&#0;
+< /// >  ][N2]
+< /// > ---
+< ///
+< /// @param c {@summary | a | b |
+< /// |---|---|
+< /// | _[<x@y.z>][N3]** |}
+< /// @serialField a N3
+< void f(int x) {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// `[_][N2]`
+< ///
+< /// - [N2][]
+< /// @serialField a N3
+< class A {}
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// {@summary [N3]: x y
+< /// (y [N1
+< /// ])}
+< ///
+< /// {@foo [N3]: "t"
+< /// [e]: y
+< /// '[][N3]' z
+< /// w}
+< /// @serialField a N3
+< void f(int x) {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @throws N3 {@summary ![![]
+< /// ][N2]}
+< ///
+<"/// {@foo [[ \t"
+< /// ](y)!][N3]}
+< ///
+<"/// {@index q [\\*x "
+< /// ][N2]}
+< /// @serialField a N3
+< int x;
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// [d]: x y 'y
+< /// z
+< /// ===
+< /// @serialField a N3
+< void f(int x) {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// {@code `[][N3]`}
+< ///
+< /// > - {@code # [N1 ]}
+< ///
+< /// [d]: x
+< /// ((
+< /// - x
+< /// @serialField a N3
+< class B {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"/// _[\t"
+<"/// *&nope;* "
+< /// ][N3]
+< ///
+< /// @foo [*
+< /// *`
+< /// `][N2]
+< A() {}
+< }
+<
+> import p.N2;
+> import p.N3;
+>
+> class A {
+>   /// _[ *&nope;* ][N3]
+>   ///
+>   /// @foo [* *` `][N2]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// {@link N3 [e]:x
+< /// '\''}
+< int x;
+< }
+<
+> import p.N3;
+>
+> class A {
+>   /// {@link N3 [e]:x '\''}
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @serialField a N3 > [
+<"/// ![  "
+< /// ][N1 ]
+< /// ][N2]
+< ///
+<"/// @spec u [![_x_x_ "
+< /// ][N3]](y z)
+< /// @serialField a N3
+< class B {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @foo {@summary | a |
+< /// |---|---|
+< /// | ![*<b>\_x*\][N2 x] |}
+< /// @serialField a N3
+< enum A { X }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"/// @foo \\[**x** "
+< /// ![[][N3]{@@}][N2]][N2]
+< /// ---
+< ///
+<"/// {@foo [\" "
+< /// ``][N2#f(\[\])]}
+< ///
+< /// @deprecated [(x)\\
+< /// \]][N3]
+< void f(int x) {}
+< }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @author > ***
+< ///
+< /// @since [*"(x)*][N3]
+< /// ---
+< record A(int x) {}
+<
+> import p.N3;
+>
+> /// @author > ***
+> ///
+> /// @since [*"(x)*][N3]
+> /// ---
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+<"/// @return {@linkplain N3 [&amp;  "
+< /// !][N2#f(N3,
+< /// N2)]}
+< interface A {}
+<
+> import p.N2;
+> import p.N3;
+>
+> /// @return {@linkplain N3 [&amp; !][N2#f(N3, N2)]}
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// {@code ['***x***][N3]}
+< ///
+< /// [N2]: x
+< /// [N1]: y
+< /// ((
+< class B {}
+< }
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @foo [e]: x '('
+< ///
+< /// @see <a> {@foo [N1]: <x y>
+< /// '' z
+< /// w
+< /// ~~~}
+< ///
+< class A {}
+<
+> /// @foo [e]: x '('
+> ///
+> /// @see <a> {@foo [N1]: <x y>
+> /// '' z
+> /// w
+> /// ~~~}
+> ///
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// - _[[_x_\\
+< ///   *\
+<"///   *](y)![[](y)  "
+< ///   "][N1]
+< ///   ][N3]_ [*][N3]
+< record A(int x) {}
+<
+> import p.N3;
+>
+> /// - _[[_x_\\ *\
+> ///   *](y)![[](y) "][N1] ][N3]_ [*][N3]
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+<"/// {@foo [_x!  "
+< /// ][N2]}
+< class A {}
+<
+> /// {@foo [_x! ][N2]}
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"/// @return    [d]: x  "
+< ///    ([][N2]
+< /// - x
+< ///
+< /// > {@return [][N3] [[](y)_][N3]}
+< int x;
+< }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @spec u {@index q # [][N1] #}
+< class A {}
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// {@return [N2]: x
+< /// "" z
+< /// w
+< /// ***}
+< ///
+<"/// @throws N3 [<b> "
+< /// ][N3]
+< /// @serialField a N3
+< class A {}
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// {@code *[<!-- x
+< /// -->&#0;\\
+< /// ][N1]*}
+< class A {}
+<
+> /// {@code *[<!-- x -->&#0;\\ ][N1]*}
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// > [&nope;][N2]
+< /// @serialField a N3
+< class B {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @return [![](y)<x@y.z>][N2]
+< ///
+<"/// [![](y) "
+< /// \][N1] [][N1]
+< enum A { X }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// {@summary [&amp;!
+< /// ][N1]}
+< /// {@index q _[<x@y.z>][N1]}
+< int x;
+< }
+<
+> import p.N1;
+>
+> class A {
+>   /// {@summary [&amp;! ][N1]} {@index q _[<x@y.z>][N1]}
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @spec u > _[
+< /// > ![x](y)][x y]_
+< /// @serialField a N3
+< void f(int x) {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// - | a |
+< /// |---|---|
+< /// | ![_![x] ][N3] |
+<"/// @param c [\t"
+< /// *(x)*][N2]
+< class A {}
+<
+> import p.N2;
+>
+> /// - | a | |---|---| | ![_![x] ][N3] |
+> ///
+> /// @param c [ *(x)*][N2]
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @author    [d]:x
+< ///    "y [N1
+< /// ]
+< /// <div>
+< ///
+< /// @since [N3]: <x y> "[][N2]"
+< class A {
+< /// @param c | a |
+< /// |---|---|
+< /// | [\\\**_x_{@code x}* \*][N1] |
+< int x;
+< }
+<
+> import p.N1;
+>
+> /// @author [d]:x "y [N1 ] <div>
+> ///
+> /// @since [N3]: <x y> "[][N2]"
+> class A {
+>   /// @param c | a |
+>   /// |---|---|
+>   /// | [\\\**_x_{@code x}* \*][N1] |
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+<"/// @see <a> {@code [  "
+< ///  *`x
+< /// y`*
+< /// "**][N3]}
+< class A {
+< /// > {@index q [N2#f(N3)] [[[[(x)\\\
+< /// > !](y)[\
+< /// > &amp;][N3#f(N2)]][N3]\\
+< /// > &nope;][N1]][N1 ]}
+< int x;
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+>
+> /// @see <a> {@code [ *`x y`* "**][N3]}
+> class A {
+>   /// > {@index q [N2#f(N3)] [[[[(x)\\\
+>   /// > !](y)[\
+>   /// > &amp;][N3#f(N2)]][N3]\\ &nope;][N1]][N1 ]}
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// | a |
+< /// |---|---|
+< /// | [\ ``  \][N1] |
+< /// {@return ![
+< /// *{@@}<!-- x
+< /// -->*][N2]}
+< A() {}
+< }
+<
+> import p.N1;
+>
+> class A {
+>   /// | a |
+>   /// |---|---|
+>   /// | [\ ``  \][N1] |
+>   /// {@return ![
+>   /// *{@@}<!-- x
+>   /// -->*][N2]}
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @foo [\\\
+< /// *\]*][N1]
+< ///
+< /// - [![
+<"///   \u00a0][N1]</b>][x y]"
+< /// @serialField a N3
+< void f(int x) {}
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// []: <x y> "y" z
+< /// ~~~
+< /// [N1]: x
+< /// (y | z
+< /// |-|) z
+< /// @spec u [N3]: (y
+< /// ) z
+< /// w
+< /// ***
+< enum A { X }
+<
+> /// []: <x y> "y" z
+> ///
+> /// ~~~
+> /// [N1]: x
+> /// (y | z
+> /// |-|) z
+> /// @spec u [N3]: (y
+> /// ) z
+> /// w
+> /// ***
+> /// ~~~
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @serialField a N3 [{@@}\\\
+< /// ][N2]
+< ///
+<"/// @serialField a N3 [![  "
+< /// ][N2]][N1]
+< /// @serialField a N3
+< int x;
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"/// @serialField a N3 [!{@link N3}  "
+< /// ][N2]
+< ///
+<"/// @param c - ![\t![x"
+< ///   ](y)\
+< ///   ][N3] \[\\
+< ///   ][N1]
+< ///
+< A() {}
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+>
+> class A {
+>   /// @serialField a N3 [!{@link N3} ][N2]
+>   ///
+>   /// @param c - ![ ![x ](y)\
+>   ///   ][N3] \[\\ ][N1]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @author > - [e]: x
+< /// >   [N3]: y
+< /// >   "(" z
+< ///
+< /// [\]<a
+< /// ][N1]
+< ///
+< ///    [d]:
+< ///    "y [N1
+< /// ]
+< /// w
+< /// - x
+< class A {}
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// 1. {@index q `}
+< class A {}
+<
+> /// 1. {@index q `}
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @throws N3 1. {@link N3 | a |
+< ///    |---|---|
+< ///    | [``<!-- x\-->][N2] |}
+< ///
+< /// @author [
+< ///  ![x
+< /// ](y)][N2]
+< A() {}
+< }
+<
+> import p.N2;
+> import p.N3;
+>
+> class A {
+>   /// @throws N3 1. {@link N3 | a |
+>   ///    |---|---|
+>   ///    | [``<!-- x\-->][N2] |}
+>   ///
+>   /// @author [ ![x ](y)][N2]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// {@code [!x[![![](y)][N3]\\
+< /// ](y)
+< ///  ][]}
+< ///
+< /// {@foo [
+< /// ["_x_\\
+< /// ][ N1]\\\
+< /// ][N1]}
+< ///
+< /// @since \[][N3]
+< ///
+< interface A {}
+<
+> import p.N3;
+>
+> /// {@code [!x[![![](y)][N3]\\ ](y) ][]}
+> ///
+> /// {@foo [ ["_x_\\ ][ N1]\\\
+> /// ][N1]}
+> ///
+> /// @since \[][N3]
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @throws N3 {@return [``![x
+< /// ](y)\\\
+< /// ][N3]}
+< ///
+< /// @serialField a N3 > - {@foo *[\
+< /// >   \]][N3]_}
+< ///
+< /// [![x
+< /// ](y)][]
+< enum A { X }
+<
+> import p.N3;
+>
+> /// @throws N3 {@return [``![x
+> /// ](y)\\\
+> /// ][N3]}
+> ///
+> /// @serialField a N3 > - {@foo *[\
+> /// >   \]][N3]_}
+> ///
+> /// [![x
+> /// ](y)][]
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// [![]x\\\
+< /// ][N2]
+< A() {}
+< }
+<
+> import p.N2;
+>
+> class A {
+>   /// [![]x\\\
+>   /// ][N2]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @deprecated {@code [x
+< /// y]:x
+< /// "}
+< /// @return [\
+< /// x][N3]
+< ///
+< /// {@summary    [N3]: x
+< ///    "y | z
+< /// |---|---|" z
+< /// w
+< /// ===}
+< void f(int x) {}
+< }
+<
+> import p.N3;
+>
+> class A {
+>   /// @deprecated {@code [x y]:x "}
+>   /// @return [\
+>   ///   x][N3]
+>   ///
+>   ///   {@summary [N3]: x "y | z |---|---|" z w ===}
+>   void f(int x) {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"/// - [[_\t][N1]][N1]"
+< void f(int x) {}
+< }
+<
+> import p.N1;
+>
+> class A {
+>   /// - [[_ ][N1]][N1]
+>   void f(int x) {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// > - [d]: x
+< /// >   (y [N1
+<"/// >   ])  "
+< /// >   # x
+< /// @serialField a N3
+< class A {
+< /// @spec u {@foo [d]:
+< /// x
+< /// 'y | z
+< /// |-|' z
+< /// w
+< /// # x}
+< ///
+<"/// @param c "
+< int x;
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// > ![\\
+<"/// > !\t"
+< /// > ][N1]
+< record A(int x) {}
+<
+> /// > ![\\ ! ][N1]
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// @foo {@summary    [d]:x ((}
+< record A(int x) {}
+<
+> /// @foo {@summary [d]:x ((}
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// {@index q [\\\
+< /// ][N2]}
+< /// @spec u {@summary [x
+< /// y]: x
+< /// (y) z
+< /// w
+< /// - x}
+< /// @see <a> [[
+<"/// [  "
+< /// <!-- x
+< /// -->][N1]](y)&amp;
+<"///  ][N1] ['\t"
+<"/// \t][N2]"
+< class A {}
+<
+> import p.N1;
+> import p.N2;
+>
+> /// {@index q [\\\
+> /// ][N2]}
+> ///
+> /// @spec u {@summary [x y]: x (y) z w
+> ///   - x}
+> /// @see <a> [[ [
+> ///   <!-- x
+> /// -->
+> ///
+> ///   ][N1]](y)&amp;
+> ///
+> ///   ][N1] [' ][N2]
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< /// {@linkplain N3 [&#32;(x)\\\
+< /// ][N1]}
+< enum A { X }
+<
+> import p.N1;
+> import p.N3;
+>
+> /// {@linkplain N3 [&#32;(x)\\\
+> /// ][N1]}
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"/// @throws N3 [{@code x}\t"
+< /// ][N3]
+< A() {}
+< }
+<
+> import p.N3;
+>
+> class A {
+>   /// @throws N3 [{@code x} ][N3]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+< /// @spec u {@foo \[[][N2]&#32;][N1]}
+< int x;
+< }
+<
+> class A {
+>   /// @spec u {@foo \[[][N2]&#32;][N1]}
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< /// 1. [Né#f(Nss, Né)](x "t")
+< ///
+< /// [N1#f(N1)][]
+< class A {}
+<
+> import p.N1;
+>
+> /// 1. [Né#f(Nss, Né)](x "t")
+> ///
+> /// [N1#f(N1)][]
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< /// @see N1 - [1]: x(y) "t
+< /// a [N1
+< /// ]: <> "[Né]"
+< /// [N1]: <x
+< /// ===
+< /// - [Né]: x
+< ///   't'
+< enum A { X }
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< /// [Nss] [x [Né]()[Nss]][]
+< /// [N1[][Nss]
+< interface A {}
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< ///    [N2]: http://x
+< /// "[Né]
+< interface A {}
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< class A {
+< /// @since [][N1]
+< ///
+< /// [N2]
+< int x;
+< }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< /// [[x [N2](x y)`[X
+< /// y]`][]\[Nss]](x)
+< class A {}
+<
+> import p.N2;
+>
+> /// [[x [N2](x y)`[X y]`][]\[Nss]](x)
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< class A {
+< /// ![Né] []
+< ///
+< /// - ![Nss]:
+< /// x "t
+< ///
+< /// [x y]: <>
+< /// (t
+< A() {}
+< }
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< class A {
+< ///    [N2]:"t"
+< ///    [Né]: <x y>
+< /// []: <x y> (t)
+< /// ---
+< void f(int x) {}
+< }
+<
+> class A {
+>   ///    [N2]:"t"
+> ///    [Né]: <x y>
+> /// []: <x y> (t)
+> /// ---
+>   void f(int x) {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< class A {
+< /// [N2]: http://x
+< /// "[Né]
+< ///    [Né]: <> "[Né]"  [Né]:
+< /// "t
+< /// u"
+< int x;
+< }
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< /// -     [X Y]: x ""
+< ///   - [N2]
+< /// @return    [x y]: x(y)"t"
+< /// [N1]([Nss])
+< enum A { X }
+<
+> import p.N2;
+>
+> /// -     [X Y]: x ""
+> ///   - [N2]
+> /// @return    [x y]: x(y)"t"
+> /// [N1]([Nss])
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< /// @throws N1 > [Nsſ] [N1#f(N2\[\])] [Né[][Nss]
+< ///
+< /// @since [Nss] [x ![Nss](x)][] [N2][N1
+< /// ]
+< enum A { X }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.Né;
+< import p.Nss;
+< class A {
+< /// > -    [x  y]: [N2]
+< /// >   ===
+< ///
+< /// [][Né]
+< ///
+< /// 1. [Né]: <x"t"
+< ///    # [Né[][N2]
+< ///
+< /// @since ]
+< void f(int x) {}
+< }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+<"///  -\t @"
+<"/// -\ta"
+< class A {}
+<
+! Range [5, 4) out of bounds for length 4 (...)
+
+< class A {
+<"/// \t-\t -\ta"
+<"/// \t"
+<"/// \tab"
+<"/// \t* \t{@snippet :"
+<"/// \t\ta"
+<"/// \t}"
+< int x;
+< }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /// + @param x ab
+<"/// \t-\ta"
+< class A {}
+<
+! com.google.common.base.VerifyException (...)
+
+<"/// +\t ~~~"
+< ///   ab
+<"/// \t\t"
+<"/// \t"
+< ///   ~~~
+< class A {}
+<
+> /// +
+>
+> /// ~~~
+> /// ~~~
+> ///
+> /// ab
+> ///
+> /// ~~~
+> /// ~~~
+> class A {}
+
+< import p.N1;
+<"///  - \t{@snippet :"
+<"/// -\ta"
+< ///}
+< class A {}
+<
+>"///  - \t{@snippet :"
+>"/// -\ta"
+> ///}
+> class A {}
+
+< class A { void f(
+< /// p
+<"///   10)\t <ul>"
+<"///     <li>x\ty"
+< ///</ul>
+<"/// \t+\t\t```"
+< ///       a
+<"/// \t  ```"
+< int x) {} }
+> class A {
+>   void f(
+>       /// p
+>"      ///   10)\t <ul>"
+>"      ///     <li>x\ty"
+>       /// </ul>
+>"      /// \t+\t\t```"
+>       ///       a
+>"      /// \t  ```"
+>       int x) {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///
+< /// [N4#f][x \]]
+< /// - [<a b=[N2]/>![x](x (y))](<`>)
+< ///
+< interface A {}
+<
+> /// [N4#f][x \]]
+> /// - [<a b=[N2]/>![x](x (y))](<`>)
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// %<h:[N2]>%\a%[N3]a ```a ` b```
+< /// ---
+< /// @param x [1](http://x)
+< ///
+< /// - a [N1#f(N2[])]
+< A() {}
+< }
+<
+> import p.N2;
+> import p.N3;
+>
+> class A {
+>   /// %<h:[N2]>%\a%[N3]a ```a ` b```
+> /// ---
+> /// @param x [1](http://x)
+> ///
+> /// - a [N1#f(N2[])]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @param x [][N1]
+< /// # [<?`[<a+b:`><http://x [N1]>{@link N2}][x y]][]a [](x 'y')\!
+< ///
+< /// 1. [N1#f(N1)]a [](x
+< ///    y)
+< ///
+< /// # <a+b:`> \<
+< ///
+< record A(int x) {}
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// ][ <!--`-->_``
+< class A {}
+<
+> /// ][
+> /// <!--`-->
+> ///
+> /// _``
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// | a | b |
+< /// |---|---|
+< /// | %[!<?`]%![[N4#f(N1\[\])](x))][\[] </b> | x |
+< ///
+< /// <!X [N1]> <? [N1] ?>
+< ///
+< /// <x`@y> [1]
+< enum A { X }
+<
+> /// | a | b |
+> /// |---|---|
+> /// | %[!<?`]%![[N4#f(N1\[\])](x))][\[] </b> | x |
+> ///
+> /// <!X [N1]> <? [N1] ?>
+> ///
+> /// <x`@y> [1]
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// `%` [N4] [x]
+< /// ===
+< ///   "
+< /// -->
+< class A {
+< /// [x] \(
+< ///
+< /// @since <a b='[N3]' c>
+< /// `
+< int x;
+< }
+<
+> import p.N4;
+>
+> /// `%` [N4] [x]
+> /// ===
+> ///   "
+> /// -->
+> class A {
+>   /// [x] \(
+>   ///
+>   /// @since <a b='[N3]' c> `
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// | a |
+< /// |---|
+< /// | a `x` |
+<"/// - "
+< ///   [\<]a [<a
+< ///   b="`">][N1]
+< ///
+< /// > [x] ![N1#f][]-->
+< ///
+< int x;
+< }
+<
+> import p.N1;
+>
+> class A {
+>   /// | a |
+>   /// |---|
+>   /// | a `x` |
+>   ///
+>   /// - [\<]a [<a b="`">][N1]
+>   ///
+>   /// > [x] ![N1#f][]-->
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// | a |
+< /// |---|
+< /// | a !%(%[N3] |
+< /// \aa )\
+< /// <h:[N3]>
+< /// `` [N2] <a [N2]>
+< ///
+< int x;
+< }
+<
+> import p.N2;
+> import p.N3;
+>
+> class A {
+>   /// | a |
+>   /// |---|
+>   /// | a !%(%[N3] |
+>   /// \aa )\
+>   /// <h:[N3]>
+>   /// `` [N2] <a [N2]>
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///     ![<a b=[N4]/>(][N3#f]
+< A() {}
+< }
+<
+> class A {
+>   /// ![<a b=[N4]/>(][N3#f]
+>   A() {}
+> }
+
+< /// </a > &amp;{@link N4}[N4#f(N2[])]
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> /// </a > &amp;{@link N4}[N4#f(N2[])]
+> package q;
+>
+> import p.N4;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// | a | b |
+< /// |---|---|
+< /// | ```x```{@code x}%[] | x |
+< class A {}
+<
+> /// | a | b |
+> /// |---|---|
+> /// | ```x```{@code x}%[] | x |
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///
+< /// "--> ]]>a [N1#f(N1\[\])]
+< /// a [x][]a [\`] {@code x}a [N4]
+< ///
+< class B {}
+< }
+<
+> import p.N1;
+> import p.N4;
+>
+> class A {
+>   /// "--> ]]>a [N1#f(N1\[\])] a [x][]a [\`] {@code x}a [N4]
+>   class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// a ![x]%][%[N1#f(N4)] [N1#f(N4[])](http://x)
+< /// ---
+<"/// a \\ "
+< /// <a+b:`>
+< int x;
+< }
+<
+> import p.N1;
+> import p.N4;
+>
+> class A {
+>   /// a ![x]%][%[N1#f(N4)] [N1#f(N4[])](http://x)
+> /// ---
+> /// a \
+> /// <a+b:`>
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// <!X [N3]>\< [x \]][N4#f(N1)]
+< /// ![x]
+< ///
+<"/// > "
+< /// > <!-->[N4]-->a [x y] [x]
+< ///
+< class A {
+< /// a [][N1]
+< /// [N2#f(N1)] ![
+< /// a [N4](x(y) [x \]](x%"y") ! [N4#f(N2[])][1]
+< /// ===
+< int x;
+< }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///     <a b='[N2]' c>
+< /// [x \]]a [N1#f](x y)
+< /// [N3#f(N4\[\])]
+< ///
+< /// @throws N2 [)!`]
+< /// a [<? [N2] ?>"![N1]][]\(
+< ///
+< /// > \`[](x 'y')
+< /// > [N2]a [N3#f]
+< ///
+< void f(int x) {}
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> class A {
+>   ///     <a b='[N2]' c>
+> /// [x \]]a [N1#f](x y)
+> /// [N3#f(N4\[\])]
+> ///
+> /// @throws N2 [)!`]
+> /// a [<? [N2] ?>"![N1]][]\(
+> ///
+> /// > \`[](x 'y')
+> /// > [N2]a [N3#f]
+> ///
+>   void f(int x) {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///   a \[N3]a \]`
+< /// [N4]
+< /// | a | b |
+< /// |---|---|
+< /// | a )%_ ![``` | x |
+< class B {}
+< }
+<
+> import p.N4;
+>
+> class A {
+>   /// a \[N3]a \]` [N4]
+>   ///
+>   /// | a | b |
+>   /// |---|---|
+>   /// | a )%_ ![``` | x |
+>   class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @see N1 `` [N4]a ![ [[x y][N2]][] &amp;
+< /// a &amp;[N4#f(N4[])] `` [N1]`
+< /// @throws N2 ![
+< /// # a </a [N2]>
+< class A {
+< /// | a |
+< /// |---|
+< /// | %[[]```![{@link N1}](%x)]() [*]%\%a [N3] |
+< /// )a \\
+< int x;
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+>
+> /// @see N1 `` [N4]a ![ [[x y][N2]][] &amp; a &amp;[N4#f(N4[])] `` [N1]`
+> /// @throws N2 ![
+> ///
+> ///   # a </a [N2]>
+> class A {
+>   /// | a |
+>   /// |---|
+>   /// | %[[]```![{@link N1}](%x)]() [*]%\%a [N3] |
+>   /// )a \\
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// > [N2#f] \(`a ` b`
+< ///
+< class A {}
+<
+> import p.N2;
+>
+> /// > [N2#f] \(`a ` b`
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// 1. [N3#f(N1\[\])]?>
+< ///
+< record A(int x) {}
+<
+> import p.N1;
+> import p.N3;
+>
+> /// 1. [N3#f(N1\[\])]?>
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///   `` [][N2] [N4#f(N4)]
+< /// [N2#f(N2)]
+< enum A { X }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// @param x "
+< /// &amp;
+< /// > a \<&amp;a ``
+< class A {}
+<
+> /// @param x &amp;
+> ///   > a \<&amp;a ``
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// > a <a [N4]>[]
+< /// @see [1] [N2#f(N2[])]a [-->[x \]][N4#f(N3)]][] ![[x \]][[<x`@y>[N1#f(N4)]](x y)![\<<!X [N4]><!- [N4]>]][]``x``]
+< ///
+< class A {
+< /// @see N1 a [N1][N4#f(N2[])] [N1#f](x "[N3]")
+< int x;
+< }
+<
+> import p.N1;
+> import p.N4;
+>
+> /// > a <a [N4]>[]
+> /// @see [1] [N2#f(N2[])]a [-->[x \]][N4#f(N3)]][] ![[x \]][[<x`@y>[N1#f(N4)]](x y)![\<<!X [N4]><!- [N4]>]][]``x``]
+> ///
+> class A {
+>   /// @see N1 a [N1][N4#f(N2[])] [N1#f](x "[N3]")
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///
+< /// \<\
+< /// a ```a ` b`````x``
+< class B {}
+< }
+<
+> class A {
+>   /// \<\
+>   /// a ```a ` b`````x``
+>   class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// [][N1]a ]]><!x`> <http://x[N3]>
+< class B {}
+< }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// > a <http://x [N2]>
+< /// > [1]([N2]){@link N2}
+< class A {}
+<
+> import p.N2;
+>
+> /// > a <http://x [N2]> [1]([N2]){@link N2}
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// @throws N2 "
+< /// ]a <h:[N3]>
+< /// a [] [N4](<x)>
+< interface A {}
+<
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// @throws N2 ]a <h:[N3]> a [] [N4](<x)>
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///     <br/> [N2#f] []
+< /// [N4#f(N1\[\])]<[N1#f(N1[])]
+< class A {}
+<
+> import p.N1;
+> import p.N4;
+>
+> ///     <br/> [N2#f] []
+> /// [N4#f(N1\[\])]<[N1#f(N1[])]
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// a &amp;<x@y.z>
+< ///
+<"/// # "
+< /// [N1#f](x) [](x\))
+< record A(int x) {}
+<
+> /// a &amp;<x@y.z>
+> ///
+> /// #
+> ///
+> /// [N1#f](x) [](x\))
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// @param x [[N2#f(N3)][x \]](x(y)-->][N4#f]
+< /// \\
+< int x;
+< }
+<
+> import p.N4;
+>
+> class A {
+>   /// @param x [[N2#f(N3)][x \]](x(y)-->][N4#f] \\
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @see N1 [_{@link N3}`[N2]`][][x y] [````[x y]](x (y))
+< ///
+< enum A { X }
+<
+> import p.N1;
+> import p.N3;
+>
+> /// @see N1 [_{@link N3}`[N2]`][][x y] [````[x y]](x (y))
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// ![N1#f(N1)]
+< /// &amp;
+< /// | a |
+< /// |---|
+< /// | %-->a [1] |
+< enum A { X }
+<
+> /// ![N1#f(N1)] &amp;
+> ///
+> /// | a |
+> /// |---|
+> /// | %-->a [1] |
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// %?>%[``<http://x [N3]>](x) <b>
+< /// ===
+< ///     [1]
+< /// [N3](x 'y')
+< A() {}
+< }
+<
+> import p.N3;
+>
+> class A {
+>   /// %?>%[``<http://x [N3]>](x) <b>
+> /// ===
+> ///     [1]
+> /// [N3](x 'y')
+>   A() {}
+> }
+
+< /// \aa <?`
+< /// | a | b |
+< /// |---|---|
+< /// | %[N2#f(N4)]%* [1]] | x |
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> /// \aa <?`
+> ///
+> /// | a | b |
+> /// |---|---|
+> /// | %[N2#f(N4)]%* [1]] | x |
+> package q;
+>
+> import p.N2;
+> import p.N4;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @param x a [x \]] `` [N3][x y]
+< class A {
+< ///
+< /// `` \!![ ``
+< /// - <a b="[N3]>``
+< int x;
+< }
+<
+> import p.N3;
+>
+> /// @param x a [x \]] `` [N3][x y]
+> class A {
+>   /// `` \!![ ``
+>   /// - <a b="[N3]>``
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// | a | b |
+< /// |---|---|
+< /// | %``[N4]`` [x] | x |
+< /// - ``x``_ [[![x \]]](x "y")
+< ///
+< class A {}
+<
+> /// | a | b |
+> /// |---|---|
+> /// | %``[N4]`` [x] | x |
+> ///
+> /// - ``x``_ [[![x \]]](x "y")
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///     [x \]][N1]
+< class A {
+< /// %&amp; `[N3]`<br/>
+< /// ---
+< /// \aa ```[N1]``` [N2#f]<x@y_[N3]>
+< int x;
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+>
+> /// [x \]][N1]
+> class A {
+>   /// %&amp; `[N3]`<br/>
+> /// ---
+> /// \aa ```[N1]``` [N2#f]<x@y_[N3]>
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// <!-->[N3]-->a [?>`` [N4][N2][N4]][]
+< ///
+< /// [N4]a \< `
+< /// ``<x@y.z> {@link N2} [N2]
+< record A(int x) {}
+<
+> import p.N2;
+> import p.N4;
+>
+> /// <!-->[N3]-->
+> ///
+> /// a [?>`` [N4][N2][N4]][]
+> ///
+> /// [N4]a \< ` ``<x@y.z> {@link N2} [N2]
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// ` [N4]<!- [N1]>
+< /// [` [N3][x \]]!]a <!-- [N1] ``
+< /// @throws N2 \(a <h:[N2]>?> [N4#f(N2[])]
+< class A {}
+<
+> import p.N1;
+> import p.N2;
+>
+> /// ` [N4]<!- [N1]> [` [N3][x \]]!]a <!-- [N1] ``
+> ///
+> /// @throws N2 \(a <h:[N2]>?> [N4#f(N2[])]
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///
+< /// !a _
+< /// @see a <![CDATA[[N4]]]>
+< /// [x]
+< ///
+< /// a `
+< /// ===
+< /// @throws N2 ({@code x}
+< interface A {}
+<
+> import p.N2;
+>
+> ///
+> /// !a _
+> /// @see a <![CDATA[[N4]]]>
+> /// [x]
+> ///
+> /// a `
+> /// ===
+> /// @throws N2 ({@code x}
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// ![N1#f(N2)][N3#f(N2[])]
+< /// [>[N4#f(N2[])][x]](x(y)a [[N4][N4#f(N2)]][]a [N1](<`>)
+< class B {}
+< }
+<
+> import p.N2;
+> import p.N4;
+>
+> class A {
+>   /// ![N1#f(N2)][N3#f(N2[])] [>[N4#f(N2[])][x]](x(y)a [[N4][N4#f(N2)]][]a [N1](<`>)
+>   class B {}
+> }
+
+< /// a [N2#f]
+< ///
+< /// a <br/>
+< /// [N4#f(N4)]
+< /// [1]( x ) [N1]
+< /// > a `a ` b` [[][][]\(_][]
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> /// a [N2#f]
+> ///
+> /// a <br>
+> /// [N4#f(N4)] [1]( x ) [N1]
+> /// > a `a ` b` [[][][]\(_][]
+> package q;
+>
+> import p.N1;
+> import p.N2;
+> import p.N4;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///
+< /// [x \]]<x@y.z>
+< class A {
+< /// `
+< /// [N2#f(N2[])](<`>)[N4][N3]
+< ///
+< /// 1. [x](x))( )
+< /// # <x@y_[N1]>
+< int x;
+< }
+<
+> import p.N1;
+> import p.N3;
+>
+> /// [x \]]<x@y.z>
+> class A {
+>   /// ` [N2#f(N2[])](<`>)[N4][N3]
+>   ///
+>   /// 1. [x](x))( )
+>   ///
+>   /// # <x@y_[N1]>
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///
+< /// <http://x[N1]>a \\[N4]
+< /// [[x \]][N1]][]
+< ///
+< /// | a | b |
+< /// |---|---|
+< /// | *%</a [N1]> | x |
+< class A {}
+<
+> import p.N1;
+> import p.N4;
+>
+> /// <http://x[N1]>a \\[N4] [[x \]][N1]][]
+> ///
+> /// | a | b |
+> /// |---|---|
+> /// | *%</a [N1]> | x |
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// @since [N2#f][1]
+< /// @param x [N2#f(N4\[\])](x "y) [N1#f](x "y)a [_<http://x [N1]>][N4#f]
+< ///
+< A() {}
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N4;
+>
+> class A {
+>   /// @since [N2#f][1]
+>   /// @param x [N2#f(N4\[\])](x "y) [N1#f](x "y)a [_<http://x [N1]>][N4#f]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// a ```a [N1#f(N3)] [N4#f(N2[])][N3#f]
+< /// @param x a [N3#f(N3\[\])][N2#f(N3[])]a (
+< ///
+< /// `x`(
+< record A(int x) {}
+<
+> import p.N1;
+> import p.N3;
+>
+> /// a ```a [N1#f(N3)] [N4#f(N2[])][N3#f]
+> ///
+> /// @param x a [N3#f(N3\[\])][N2#f(N3[])]a (
+> ///
+> ///   `x`(
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// > "
+< /// > ` <a b="[N4]>
+< ///
+< /// @throws N2 [N4#f(N2)][x \]]`` [N2]``a ` b``
+< ///
+<"/// # "
+< /// {@link N3}![
+< ///
+< enum A { X }
+<
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// >  ` <a b="[N4]>
+> ///
+> /// @throws N2 [N4#f(N2)][x \]]`` [N2]``a ` b``
+> ///
+> ///   #
+> ///
+> ///   {@link N3}![
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @see N1 -->a [x y]`a ` b` ![x y][N2]
+< ///
+< /// <a+b:`>a \  ``a ` b``a ][
+< ///
+< /// @see N1 [x]()
+< /// !_
+< /// <x@y_[N4]>
+< ///
+< record A(int x) {}
+<
+> import p.N1;
+> import p.N4;
+>
+> /// @see N1 -->a [x y]`a ` b` ![x y][N2]
+> ///
+> ///   <a+b:`>a \  ``a ` b``a ][
+> ///
+> /// @see N1 [x]() !_ <x@y_[N4]>
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// @see N1 "
+< /// </a [N2]> [N1#f(N4)][N2]a [x \]] ``[N3]``
+< ///     a \[N1] [N3#f]a [N4#f]
+< /// [N3#f](x "y")
+< /// | a |
+< /// |---|
+< /// | a [N1]()%) |
+< enum A { X }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// @see N1 </a [N2]> [N1#f(N4)][N2]a [x \]] ``[N3]`` a \[N1] [N3#f]a [N4#f] [N3#f](x "y")
+> ///
+> ///     | a |
+> /// |---|
+> /// | a [N1]()%) |
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// [x]
+< /// [1][N3] <a href="[N3]">a [N3#f(N2[])](x y)
+< ///
+< ///   <http://x [N3]>a [[N3#f(N1)][x](-->] </a [N2]>
+< /// \\[N3]
+< /// @see [N4#f(N3\[\])] [N3]![\\
+< class A {}
+<
+> import p.N2;
+> import p.N3;
+>
+> /// [x] [1][N3] <a href="[N3]">a [N3#f(N2[])](x y)
+> ///
+> /// <http://x [N3]>a [[N3#f(N1)][x](-->] </a [N2]> \\[N3]
+> ///
+> /// @see [N4#f(N3\[\])] [N3]![\\
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// > \(* `` [N2](
+< /// > x)
+< /// @see ![x y](x (y))
+< /// [x y][N4#f(N3[])]
+< ///
+< /// [x][[N3][N1#f][N4#f(N2)]!][N2#f(N3[])]
+< /// @param x a \!a [N2#f(N2[])]a _
+< ///
+< interface A {}
+<
+> /// > \(* `` [N2](
+> /// > x)
+> /// @see ![x y](x (y))
+> /// [x y][N4#f(N3[])]
+> ///
+> /// [x][[N3][N1#f][N4#f(N2)]!][N2#f(N3[])]
+> /// @param x a \!a [N2#f(N2[])]a _
+> ///
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// a [N2] <http://x [N1]>
+< ///
+< /// - !
+< class A {
+< /// | a |
+< /// |---|
+< /// | \% |
+< /// @since [N2#f(N2\[\])](<`>) ![[N1#f][][N1][x][N3#f]](x(y))
+< ///
+< /// a [N4#f(N4[])] <x@y_[N4]>
+< /// \[N3]
+< int x;
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// a [N2] <http://x [N1]>
+> ///
+> /// - !
+> class A {
+>   /// | a |
+>   /// |---|
+>   /// | \% |
+>   /// @since [N2#f(N2\[\])](<`>) ![[N1#f][][N1][x][N3#f]](x(y))
+>   ///
+>   /// a [N4#f(N4[])] <x@y_[N4]> \[N3]
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// ![\<*<br/>]<b>
+< ///
+< /// @see N1 ![_](x "y" z) ![N1#f(N4)]a \
+< ///
+< /// ``x``
+< class A {
+< /// ][
+< ///
+< /// [ [x](x
+< /// y) [N1#f(N4)](<x y> "z")<http://x[N3]>
+< ///     [x](x 'y')
+< /// [x y] [N2][][N3#f(N3\[\])][](
+< /// x)
+<"///     "
+< /// ![a [1][N4#f(N4\[\])]
+< int x;
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// ![\<*<br>
+> /// ]<b>
+> ///
+> /// @see N1 ![_](x "y" z) ![N1#f(N4)]a \
+> ///
+> ///
+> ///   ``x``
+> class A {
+>   /// ][
+>   ///
+>   /// [ [x](x y) [N1#f(N4)](<x y> "z")<http://x[N3]> [x](x 'y') [x y] [N2][][N3#f(N3\[\])][]( x)
+>   ///
+>   /// ![a [1][N4#f(N4\[\])]
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///    word
+<"///    "
+< ///#[N1#f]
+<"///    "
+< ///|---|---|
+< int x;
+< }
+<
+> import p.N1;
+>
+> class A {
+>   ///    word
+> ///
+> ///#[N1#f]
+> ///
+> ///|---|---|
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"///    -\tb c"
+<"///\t"
+< /// a
+< ///[N4]
+<"/// 2. 1.\t[N3][]"
+<"///    "
+< ///___
+< ///[N1#f(N1,
+<"///\tN1)]"
+< class A {}
+<
+! Range [23, 12) out of bounds for length 12 (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// =--
+<"/// @see N1\t|-|"
+< interface A {}
+<
+> import p.N1;
+>
+> /// =--
+> ///
+> /// @see N1 |-|
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"///>\t-   a"
+< ///~~~
+< ///   a b [N4#f(N1,
+< ///N1)]
+< /// [N2#f(N2,
+< ///  N2)]
+< A() {}
+< }
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// [N4#f(N1,
+< ///   N1)]
+<"///  \t("
+< /// @deprecated |-|
+< class A {
+< ///?>
+< ///   -   [x][N3]
+< /// [x][N1#f(N1, N1)]
+<"///    "
+< int x;
+< }
+<
+> import p.N1;
+> import p.N3;
+> import p.N4;
+>
+> /// [N4#f(N1, N1)] (
+> ///
+> /// @deprecated |-|
+> class A {
+>   /// ?>
+>   /// - [x][N3] [x][N1#f(N1, N1)]
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///  [N1]
+< ///![N3]
+< enum A { X }
+<
+> import p.N1;
+>
+> /// [N1] ![N3]
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// \t[x][N3]"
+< ///]]>
+< enum A { X }
+<
+>"/// \t[x][N3]"
+> ///]]>
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///     a
+< ///=--
+< ///>[N3#f(N4)]
+< int x;
+< }
+<
+> import p.N3;
+> import p.N4;
+>
+> class A {
+>   ///     a
+> ///=--
+> ///>[N3#f(N4)]
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// [N2#f]
+< ///(
+< ///    (
+< void f(int x) {}
+< }
+<
+> import p.N2;
+>
+> class A {
+>   /// [N2#f] ( (
+>   void f(int x) {}
+> }
+
+< /// [N2
+< ///     ]
+<"/// \t"
+<"/// \t1) [N4]"
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+! java.util.NoSuchElementException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"///  "
+< ///      [N2#f(N4, N4)]
+< ///    >|---|---|
+< class A {}
+<
+> import p.N2;
+> import p.N4;
+>
+> /// [N2#f(N4, N4)]
+> /// > |---|---|
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @see N4     (
+< /// #* [x][N3]
+< ///  (
+<"///  "
+< enum A { X }
+<
+> import p.N3;
+> import p.N4;
+>
+> /// @see N4 ( #* [x][N3] (
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///     [x
+< /// #<http://x[N2]>
+< ///    a
+< ///   [x
+< class A {}
+<
+> ///     [x
+> /// #<http://x[N2]>
+> ///    a
+> ///   [x
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///  #- a b [x][N4]
+< ///        {@link N2}
+< ///  (
+< enum A { X }
+<
+> import p.N2;
+> import p.N4;
+>
+> /// #- a b [x][N4] {@link N2} (
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///```x
+< ///     - [x][N2]
+< ///   [x][N2]
+< ///@see{@link N2}
+< enum A { X }
+<
+> /// ```x
+> ///      - [x][N2]
+> ///    [x][N2]
+> /// @see{@link N2}
+> /// ```
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"///\t   >#("
+<"///\t    [N3#f(N3,"
+<"///\t# N3)]"
+<"///\t    "
+<"///\t      ## [N4]"
+< interface A {}
+<
+>"///\t   >#("
+>"///\t    [N3#f(N3,"
+>"///\t# N3)]"
+> ///
+>"///\t      ## [N4]"
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///       {@code [N1]}
+< ///   # 1
+< /// -     `[N3]`
+< class A {
+<"/// >\t-   word"
+< int x;
+< }
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< ///     10. [x][N4]
+< /// #>[x][N3]
+< ///       10. [x][N4#f(N1,
+< /// # N1)]
+< A() {}
+< }
+<
+> import p.N3;
+>
+> class A {
+>   ///     10. [x][N4]
+> /// #>[x][N3]
+> ///       10. [x][N4#f(N1,
+> /// # N1)]
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"///\t[N4][]"
+< ///[N1][]
+< ///     - * [x][N1]
+< ///     [x][N1#f(N2,
+< ///
+< ///N2)]
+< class B {}
+< }
+<
+! Range [13, 11) out of bounds for length 11 (...)
+
+<"///>\t-\t[N4][]"
+< ///[x][N4]
+< ///  {@link N2 [N3]}
+<"///\t[x][N2]"
+< ///@see "x" [N4][]
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///   [N2]
+< ///     B)]
+< /// ```
+<"/// \t[N3#f]"
+< ///       <http://x[N1]>
+< /// ***
+< ///    [N3][]
+< /// #|---|---|
+< enum A { X }
+<
+> import p.N2;
+>
+> /// [N2] B)]
+> ///
+> /// ```
+>"/// \t[N3#f]"
+> ///       <http://x[N1]>
+> /// ***
+> ///    [N3][]
+> /// #|---|---|
+> /// ```
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///        a
+<"///   "
+< ///      [N2]
+< ///  [N4][]
+< ///        x]
+< class A {
+<"///   \t[N3#f(N3)]"
+< ///  + - \\[N2]
+< ///        [N4#f(N2)]
+< ///        b c
+< int x;
+< }
+<
+! Range [13, 10) out of bounds for length 10 (...)
+
+< ///  -     > a [x][N2#f(N3,
+< /// # N3)]
+< /// @throws N1 - [N4]
+<"/// \t"
+<"///  "
+< /// 1. -   a
+<"/// \t\t* [N3#f(N1)]"
+< ///   #+ [x]
+< /// 1. [N2]
+< ///
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> ///  -     > a [x][N2#f(N3,
+> /// # N3)]
+> /// @throws N1 - [N4]
+> ///
+> ///
+> /// 1. -   a
+>"/// \t\t* [N3#f(N1)]"
+> ///   #+ [x]
+> /// 1. [N2]
+> ///
+> package q;
+>
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// ## a
+< /// # [N3]
+<"/// \t\t-     # a b [N1][]"
+< /// + #{@code [N1]}
+< ///     ## 2. (
+< class A {
+<"///  \t[x][N2#f(N4,"
+< ///    N4)]
+<"///  "
+< ///     [N4#f(N3,
+< /// - N3)]
+< int x;
+< }
+<
+> import p.N3;
+>
+> /// ## a
+> /// # [N3]
+>"/// \t\t-     # a b [N1][]"
+> /// + #{@code [N1]}
+> ///     ## 2. (
+> class A {
+>"  ///  \t[x][N2#f(N4,"
+> ///    N4)]
+> ///
+> ///     [N4#f(N3,
+> /// - N3)]
+>   int x;
+> }
+
+<"\t///\t  \t***"
+<"\t///\t    -a b c"
+<"/** - \tb */enum A { X }"
+<
+>"///\t  \t***"
+>"///\t    -a b c"
+> /** - b */
+> enum A {
+>   X
+> }
+
+<"///  0)\t\t\t> q"
+<"///-   "
+< ///1.&amp;
+< class A {}
+<
+! Range [14, 8) out of bounds for length 8 (...)
+
+< import p.N1;
+<"///  -{@snippet :\t"
+< record A(int x) {}
+> ///  -{@snippet :
+> record A(int x) {}
+
+<"  /// "
+<   /// 0) +# h
+<   ///  -&amp;
+<   ///     ab
+<   /// > > abcd
+< int x;
+<
+> /// 0) +# h -&amp; ab
+> /// > > abcd
+> int x;
+
+<"///\t  -\t \ta"
+< package a;
+! Range [8, 5) out of bounds for length 5 (...)
+
+<"/// *\t\ta"
+< enum A { X }
+<
+! Range [8, 4) out of bounds for length 4 (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {
+<"\t///@see N4<p>"
+<"\t///\t1.<br>"
+< int x, y;
+< }
+> class A {
+>   /// @see N4<p>
+>"  ///\t1.<br>"
+>   int x, y;
+> }
+
+< class A {
+< ///    1)@return z
+<"///  1)\t \t<ul>"
+< /// @param x y
+< ///
+<"///1)  \tx y z w"
+< @X int x;
+< }
+! Range [10, 9) out of bounds for length 9 (...)
+
+< /// 10.{@code
+< interface A {}
+> /// 10.{@code
+> interface A {}
+
+<"/// >\t1.     a "
+< interface A {}
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+<"///>\t1)  \tab"
+< int x;
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< ///-* <ul>
+<"///\t|-|-|"
+<"///\t*\t ---"
+< /// +> q
+< ///   * a
+<"///>\t\\- a"
+<"///\t2.\t\ta b"
+< public final class A {}
+<
+> /// -* <ul>
+> ///   |-|-| * --- +> q
+> ///   * a
+> ///   > \- a 2. a b
+> public final class A {}
+
+< import p.N1;
+<"\t///10."
+< interface A {}
+<
+> /// 10.
+> interface A {}
+
+< ///   a}
+< ///
+< ///&amp;
+< ///
+< @X class A {}
+> /// a}
+> ///
+> /// &amp;
+> @X
+> class A {}
+
+<"import p.N1;\r"
+<"import p.N2;\r"
+<"import p.N3;\r"
+<"enum A {\r"
+<"/// 2.> q\r"
+<"/// \t+{@snippet :\r"
+<"/// \t{@literal \tx}  \r"
+<"/// \t+abc\r"
+< X }
+> enum A {
+>   /// 2.> q
+>"/// \t+{@snippet :"
+>"/// \t{@literal \tx}"
+>"/// \t+abc"
+>   X
+> }
+
+< enum A {
+<"///  \t- a"
+<"///    \t- 0)<li>x "
+< X }
+<
+! com.google.common.base.VerifyException (...)
+
+<"///\t@see N4\t-\t \t&amp;"
+<"///\t  1)~~~"
+< package a;
+> /// @see N4 - &amp; 1)~~~
+> package a;
+
+< import p.N1;
+< class A {}
+<"/// \t1)+   x y z w"
+<
+<
+> class A {}
+>"/// \t1)+   x y z w"
+
+< ///2.-  abc
+< ///0) ***
+<"///\t abcd"
+< void main() {}
+> /// 2.- abc 0) *** abcd
+> void main() {}
+
+< /// @param x-    a|b
+<"/// \t-\t   > q "
+< module m {}
+<
+> /// @param x- a|b - > q
+> module m {}
+
+< class A { void f() {
+<"///10.\t\t\tab"
+< class B {}
+< } }
+<
+! Range [12, 8) out of bounds for length 8 (...)
+
+<"///\t-    -<p>"
+<"///\t abcd"
+< ///
+< public final class A {}
+> /// -
+> ///   -
+>
+> /// abcd
+> public final class A {}
+
+< /// a b
+< /// 2. +<pre>
+<"///  \ta"
+< public final class A {}
+<
+=
+
+< class A {
+< ///    -    </pre>
+<"///  >\t1)\t \tabc"
+< @X int x;
+< }
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< class A { void f(
+<   ///  >2.\- a
+<  int x) {} }
+> class A {
+>   void f(
+>       ///  >2.\- a
+>       int x) {}
+> }
+
+< import p.N1;
+<   ///@throws N3- ~~~
+<   ///  [N1]
+< @X class A {}
+> /// @throws N3- ~~~ [N1]
+> @X
+> class A {}
+
+< import p.N1;
+< enum A {
+<"\t///    -[N1]\t"
+<"\t///  \t *   1)\t\t\tabc"
+< X }
+> import p.N1;
+>
+> enum A {
+>   ///    -[N1]
+>"\t///  \t *   1)\t\t\tabc"
+>   X
+> }
+
+< class A { void f() {
+<"/// "
+<"/// \ta"
+<"/// \t2.# h"
+< /// </pre>
+< g();
+< } }
+> class A {
+>   void f() {
+>     ///
+>"    /// \ta"
+>"    /// \t2.# h"
+>     /// </pre>
+>     g();
+>   }
+> }
+
+<"\t///  \t-+ a}"
+< /* d */
+<"/// "
+<"///   \ta b c"
+<"/// \t 0)\t<pre>"
+< class A {}
+>"///  \t-+ a}"
+> /* d */
+> ///
+>"///   \ta b c"
+>"/// \t 0)\t<pre>"
+> class A {}
+
+< class A { void f() {
+<"\t/// @throws N3*     a"
+<"\t/// * a b c\t"
+< g();
+< } }
+> class A {
+>   void f() {
+>     /// @throws N3*     a
+>     /// * a b c
+>     g();
+>   }
+> }
+
+< import p.N1;
+< class A {
+<"\t///  "
+<"\t///  1.0)\tabc"
+<"\t///  > abcd"
+< class B {}
+< }
+> class A {
+>   /// 1.0) abc
+>   /// > abcd
+>   class B {}
+> }
+
+<"/// \tabcd"
+< /// @param x + @param x y
+<"/// \t*  a b c\t"
+<"///  2.`a\tb`"
+< class A {}
+>"/// \tabcd"
+> /// @param x + @param x y
+>"/// \t*  a b c"
+>"///  2.`a\tb`"
+> class A {}
+
+< import p.N1;
+< class A {
+<"///   1.\t\t\t~~~"
+< A() {}
+< ///    ~~~
+<"///  \t1)     * abc"
+< }
+! Range [12, 8) out of bounds for length 8 (...)
+
+<"/// @param x\tabc"
+< // c
+< ///   abcd
+<"///    10.  \t</pre>"
+< /// >@param x y
+< class A {}
+>"/// @param x\tabc"
+> // c
+> ///   abcd
+>"///    10.  \t</pre>"
+> /// >@param x y
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< class A {}
+<"  ///   \tabc"
+<"  /// \t\t1)# h "
+<
+<
+> class A {}
+>"  ///   \tabc"
+>"  /// \t\t1)# h"
+
+<"///    \t2.\t \t`a`"
+<"///  0)1.\t  ~~~"
+<"///  "
+< ///  -     -    a
+<"///   \t1. "
+< @X class A {}
+<
+>"///    \t2.\t \t`a`"
+>"///  0)1.\t  ~~~"
+> ///
+> ///  -     -    a
+>"///   \t1."
+> @X
+> class A {}
+
+<"///  +-  \tab\r"
+<"///  \t 1)   -     a\r"
+<"///  abc\r"
+<"package a;\r"
+<"import p.N1;\r"
+<"class A {}\r"
+<
+> /// +- ab 1) - a abc
+> package a;
+>
+> class A {}
+
+<"  /// -1. "
+<"  /// \t\t```"
+<"  ///   1)\t a\tb"
+<   ///   abcd
+<"  /// "
+< /** b */
+< record A(int x) {}
+<
+> /// -1.
+>"/// \t\t```"
+>"///   1)\t a\tb"
+> ///   abcd
+> ///
+> /** b */
+> record A(int x) {}
+
+<"\t/// @see N41) abcd"
+<"\t/// \t1.[N1]"
+<"\t///   - ab"
+<"\t///       - a|b"
+<"\t///   \t&amp;"
+< @X class A {}
+> /// @see N41) abcd 1.[N1]
+> ///   - ab
+> ///     - a|b &amp;
+> @X
+> class A {}
+
+< class A {
+<"///\t\t1.\tabc"
+<"///\t      ab"
+<"///\t      > q"
+<"///\t \t*\tab"
+<"///\t*@return z"
+< /** b */
+< int x;
+< }
+> class A {
+>"  ///\t\t1.\tabc"
+>"  ///\t      ab"
+>"  ///\t      > q"
+>"  ///\t \t*\tab"
+>"  ///\t*@return z"
+>   /** b */
+>   int x;
+> }
+
+< class A {
+< ///    +[a]: b
+<"/// \t10.   a b c"
+<"///      0)\t\tabc  "
+<"///   10.     `a\tb`"
+< @X int x;
+< }
+<
+> class A {
+>   /// +[a]: b 10. a b c 0) abc 10. `a b`
+>   @X int x;
+> }
+
+< class A { void f(
+<"  ///\t\t1.\tab"
+<"  ///\tabc"
+<"  ///\t  `a`"
+<"  ///\t\t\t0) \t\\- a"
+<"  ///\t+1)\t\tab"
+<  int x) {} }
+> class A {
+>   void f(
+>"      ///\t\t1.\tab"
+>"      ///\tabc"
+>"      ///\t  `a`"
+>"      ///\t\t\t0) \t\\- a"
+>"      ///\t+1)\t\tab"
+>       int x) {}
+> }
+
+<"/// \t\ta b c "
+<"/// "
+< ///   +   abcd
+< /// > +@see N2
+<"/// 2.\t \tabc"
+< /// @param x abc
+< ///   > q
+< interface A {}
+>"/// \t\ta b c"
+> ///
+> ///   +   abcd
+> /// > +@see N2
+>"/// 2.\t \tabc"
+> /// @param x abc
+> ///   > q
+> interface A {}
+
+< class A {
+<"///\t>- \tsome words here\t"
+<"///\t\ta b"
+<"///\t      {@literal \tx}"
+<"///\t>\t- \t<p>"
+<"///\t@param x</pre>  "
+< void f(int x) {}
+< }
+<
+! com.google.common.base.VerifyException (...)
+
+< class A {}
+< ///  *  ab
+<"///  \t~~~"
+<"///      -\t abcd"
+<"///  "
+< ///     2.@see N2
+<"///  1.  0)\t  `a\tb`"
+<"///  \t @param x y"
+< /** b */
+< /// -  a b c
+<"/// \t0)   <ul>"
+<
+> class A {}
+> ///  *  ab
+>"///  \t~~~"
+>"///      -\t abcd"
+> ///
+> ///     2.@see N2
+>"///  1.  0)\t  `a\tb`"
+>"///  \t @param x y"
+> /** b */
+> /// -  a b c
+>"/// \t0)   <ul>"
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+<"/// "
+<"/// \t 10.     abcd\t"
+<"/// \t\t*-\ta b c"
+< /** b */
+<"/// 0)    a\tb"
+<"///  \t*    0) \t<li>x"
+<"///   2.\t \t---"
+<"///   \t1) [a]: b"
+< interface A {}
+! Range [10, 8) out of bounds for length 8 (...)
+
+<"\t/// \t{@link N1}"
+<"\t///@param x word word word word word word word word word word word word word word word word word word word word "
+<"\t///\t 2.+   a"
+<"\t///\t 1.\t  abc"
+<"\t///-word word word word word word word word word word word word word word word word word word word word "
+<"\t///<br>"
+<"\t///{@snippet :"
+< int x;
+>"/// \t{@link N1}"
+>"\t///@param x word word word word word word word word word word word word word word word word word word word word"
+>"\t///\t 2.+   a"
+>"\t///\t 1.\t  abc"
+>"\t///-word word word word word word word word word word word word word word word word word word word word"
+>"\t///<br>"
+>"\t///{@snippet :"
+> int x;
+
+< /// - a
+<"///    > \t- `a \u2028b`"
+< /// 1111111111. `x`|b
+< /// :-|-:
+< /// 1|2
+< class A {}
+<
+! com.google.common.base.VerifyException (...)
+
+< import p.N1;
+< class A {
+< /// 10.   a
+<"///       \t+ <p>"
+< /// 1111111111.😀|
+< /// |-|-|
+< int x;
+< }
+<
+! com.google.common.base.VerifyException (...)
+
+<"///   >\t1) # h"
+<
+! com.google.common.base.VerifyException (...)
+
+< /// a
+<"///   >>\t* ==="
+<
+! com.google.common.base.VerifyException (...)
+
+< ///- a
+<"///>\t- - |a|b|"
+< ;
+<
+! com.google.common.base.VerifyException (...)
+
+<"///  - -\t>"
+< interface A {}
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /// 99)  b c
+<"///     \t+\t- >"
+<
+! Did not consume markdown token: ListItemOpenTag[value=- ] (...)
+
+< enum A {
+< ///  a
+<"///  >\t* -x"
+< X }
+<
+! com.google.common.base.VerifyException (...)
+
+< /// a
+<"///   >>\t+ + <p>"
+< /// 1.x
+< ;
+<
+! Did not consume markdown token: ListItemOpenTag[value=+ ] (...)
+
+< class A {
+<"///   >\t* # h"
+< A() {}
+< }
+<
+! com.google.common.base.VerifyException (...)
+
+< /// a
+<"///   >>\t- ~~~ x"
+< package a;
+<
+! com.google.common.base.VerifyException (...)
+
+< ///  - a
+<"///    >> \t- 1."
+< class A {}
+<
+! Did not consume markdown token: ListItemOpenTag[value=1.] (...)
+
+<"///  71418599) 561.\t-x"
+< enum A { X }
+<
+! Range [8, 7) out of bounds for length 7 (...)
+
+< ///99)  é
+<"///     \t+ 1. b"
+< enum A { X }
+<
+! Did not consume markdown token: ListItemOpenTag[value=1. ] (...)
+
+< class A {
+< /// -  é
+<"///    \t-\t\u00e9"
+< A() {}
+< }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< class A {
+< /// a
+<"/// "
+<"/// *  1)\t>"
+< int x;
+< }
+<
+! Range [6, 4) out of bounds for length 4 (...)
+
+< class A {
+< /// 10.  a
+<"///      \t- -  - a"
+< A() {}
+< }
+<
+! Did not consume markdown token: ListItemOpenTag[value=- ] (...)
+
+< import p.N1;
+< class A {
+< /// - a
+<"///    >\t- 1."
+< int x;
+< }
+<
+! Did not consume markdown token: ListItemOpenTag[value=1.] (...)
+
+< ///10. a
+<"///   \t-  - > q"
+< ///11111111111.|
+< ///-|-
+< enum A { X }
+<
+> /// 10. a
+> ///     -
+> ///       - > q 11111111111.| -|-
+> enum A {
+>   X
+> }
+
+< // c
+< ///a
+<"///>\t- |a|b|"
+<"///1111111111.\t|"
+< ///:-|-:
+< /** b */
+< class A {}
+<
+> // c
+> /// a
+>"/// >\t- |a|b|"
+>"/// 1111111111.\t|"
+> /// :-|-:
+> /** b */
+> class A {}
+
+< class A {
+< ///- - a
+<"///  \t+ "
+<"///   - "
+<"///    \t721252928. "
+< ///  ===
+< A() {}
+< }
+<
+! 6:1: illegal start of type
+
+< import p.N1;
+< ///  - - a
+<"///     \t-  -\t</pre>"
+<"///     + "
+<"///       \t-"
+< enum A { X }
+<
+! start (...)
+
+< import p.N1;
+< class A {
+< /// - - a
+<"///   \t+ 619573234) [N1]"
+<"///    1) "
+<"///       \t409. "
+< void f() {}
+< }
+<
+! 8:1: illegal start of type
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// # |\t[N3#f(N1)]|{@link N1 x}||"
+<"///  |\t:-|:- |"
+<"/// |\t[N3] | \u00e9 \\| ||"
+< /// ```
+< /// a<b>
+< record A(int x) {}
+<
+> import p.N1;
+> import p.N3;
+>
+> /// # | [N3#f(N1)]|{@link N1 x}||
+> ///
+> /// | :-|:- | | [N3] | é \| ||
+> ///
+> /// ```
+> /// a<b>
+> /// ```
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// \t[N1][[N2]]\t|\t![x |\t[[N3]]|\t"
+<"/// |\t:-:|:-|\t- |"
+< /// |")| [N1]1> |   |
+<"///  |`[N4]` \")\t|  [N2#f(N2)]| <http://x\u00e9\t|  <![CDATA[| \t|\t"
+< /// # h [N1](x)
+< class A {}
+<
+> import p.N1;
+> import p.N2;
+>
+>"/// \t[N1][[N2]]\t|\t![x |\t[[N3]]|"
+>"/// |\t:-:|:-|\t- |"
+> /// |")| [N1]1> |   |
+>"///  |`[N4]` \")\t|  [N2#f(N2)]| <http://x\u00e9\t|  <![CDATA[| \t|"
+> /// # h [N1](x)
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// - > | | "
+< ///   > |-:|---
+<"///   >  |\t[N3#f(N4)] |[N1\\|]`|* ||"
+<"///   > "
+< /// `` |
+< class A {}
+<
+> import p.N3;
+> import p.N4;
+>
+> /// -
+>
+> /// >
+> /// >
+> /// > | |
+> ///   > |-:|---
+>"///   >  |\t[N3#f(N4)] |[N1\\|]`|* ||"
+> ///
+> /// `` |
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// |\t | `x` |"
+< ///  --:|-|
+<"/// |<!--\\| |\t[N1 |"
+< ///
+< enum A { X }
+<
+>"/// |\t | `x` |"
+> ///  --:|-|
+>"/// |<!--\\| |\t[N1 |"
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// > - b [[N2]]
+< /// >   a\ x
+< /// >      |é \\| |
+< /// |-:|
+<"/// >   |\\| 1\t|"
+<"/// >   \t\\[N3] |"
+< /// >       [N3]
+< ///
+< class A {
+< /// >  |?>|  ?><a b="|
+< /// > | :-:|:-
+< /// > @since [N3]">
+< int x;
+< }
+<
+> import p.N2;
+> import p.N3;
+>
+> /// >
+> /// > - b [[N2]] a\ x |é \\| | |-:| |\| 1 | \[N3] | [N3]
+> class A {
+>   /// >
+>   /// >
+>   /// >  |?>|  ?><a b="|
+>   /// > | :-:|:-
+>   /// > @since [N3]">
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"/// [x [N4][] *|{@code x}{@code x}\t||"
+< /// |- |-
+<"///  | "
+< /// b ) x
+< /// a[N4#f(N2)] x
+< A() {}
+< }
+<
+> import p.N2;
+> import p.N4;
+>
+> class A {
+>   /// [x [N4][] *|{@code x}{@code x} || |- |- | b ) x a[N4#f(N2)] x
+>   A() {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"///   [N2 |   ` [N4](x \"\t"
+<"/// | ---|\t-:|"
+<"///     | [N2#f(N2)]\t| `x\\|y`?>|"
+<"///    | [N3]|\t`\t|  \t|![N4]||"
+< /// |
+< interface A {}
+<
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> ///   [N2 |   ` [N4](x "
+>"/// | ---|\t-:|"
+>"///     | [N2#f(N2)]\t| `x\\|y`?>|"
+>"///    | [N3]|\t`\t|  \t|![N4]||"
+> ///
+> /// |
+> interface A {}
+
+<"/// >     |  b c |\t) "
+< /// > |::- |-||
+<"/// >  |  `x` [N4#f(N1)]|  \t||"
+< /// b [N2#f(N2)] |
+< /// > a[N1#f(N1\|x)] x
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+>"/// >     |  b c |\t)"
+> /// > |::- |-||
+>"/// >  |  `x` [N4#f(N1)]|  \t||"
+> /// b [N2#f(N2)] |
+> /// > a[N1#f(N1\|x)] x
+> package q;
+>
+> import p.N1;
+> import p.N2;
+> import p.N4;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// @since     |  `><?| [x][N3] {@code x} "
+<"/// |:-|-| "
+<"///  ]([N3])[N4#f(N2)]\t| [[N1]] | [N1] |"
+< ///    |  [N3][N3]|> [N1] -||
+< ///  ")1<?|[[N2]] \ ` |
+< /// <div>
+< record A(int x) {}
+<
+> /// @since | `><?| [x][N3] {@code x} |:-|-| ]([N3])[N4#f(N2)] | [[N1]] | [N1] | | [N3][N3]|> [N1]
+> ///   -|| ")1<?|[[N2]] \ ` | <div>
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// | <?[N3](x "<a b="[N1]">| [[N4]] |
+< /// |- |---|
+<"/// | ` |\t[x\\|y][N2]| ![N4] |  [N2] [N4#f(N3\\[\\])] [N4#f(N1\\|x)] |\t"
+<"/// | >|\t |"
+<"///    |` |`[N3]`\t|[N3][] | ` ` \u00e9 |"
+< /// @since [N3]
+< class A {}
+<
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// | <?[N3](x "<a b="[N1]">| [[N4]] |
+> /// |- |---|
+>"/// | ` |\t[x\\|y][N2]| ![N4] |  [N2] [N4#f(N3\\[\\])] [N4#f(N1\\|x)] |"
+>"/// | >|\t |"
+>"///    |` |`[N3]`\t|[N3][] | ` ` \u00e9 |"
+> /// @since [N3]
+> class A {}
+
+<"/// -  ]{@code x})| [[N3]] | "
+< ///    |---|- |
+< ///   ***
+< ///   a
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> /// -  ]{@code x})| [[N3]] |
+> ///    |---|- |
+> ///   ***
+> ///   a
+> package q;
+>
+> import p.N3;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"/// - |\t[[N2]]| -![x |"
+< ///   ---|:-:|
+<"///    | "
+< ///   | ---|--:
+< ///   [N4]
+< int x;
+< }
+<
+> import p.N2;
+>
+> class A {
+>   /// -
+>
+>"  ///   |\t[[N2]]| -![x |"
+>   /// ---|:-:|
+>   ///
+>   ///    |
+>   /// | ---|--:
+>   /// [N4]
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// - b [N1 x
+< ///      | <?<![CDATA[[N1| [N1#f(N4)] |
+< /// |-:|-|
+< ///   <div>
+< ///   [N1]
+< class A {}
+<
+> import p.N1;
+> import p.N4;
+>
+> /// - b [N1 x | <?<![CDATA[[N1| [N1#f(N4)] | |-:|-| <div> [N1]
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// |\t[N3] |\t\\| `` "
+<"/// |\t-|-:|"
+<"/// | [x][C <? | ][N1] | <!--[N3] | -\")[x][N2] "
+< ///
+< interface A {}
+<
+> import p.N1;
+> import p.N3;
+>
+>"/// |\t[N3] |\t\\| ``"
+>"/// |\t-|-:|"
+> /// | [x][C <? | ][N1] | <!--[N3] | -")[x][N2]
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// #     | <a b=\" "
+< /// |-:|
+<"///  |\t:-: |"
+< ///    |  | | [N4][]-]([N4]) |
+< ///    |a
+< /// ```
+< enum A { X }
+<
+> /// # | <a b="
+> ///
+> /// |-:|
+>"///  |\t:-: |"
+> ///    |  | | [N4][]-]([N4]) |
+> ///    |a
+> ///
+> /// ```
+> /// ```
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"///     |[N1\\|]\t| <![CDATA[\t| "
+< /// |- | -: ||
+<"///  [N1]\t| -[N3`\t"
+< /// <div>
+< void f(int x) {}
+< }
+<
+> import p.N1;
+>
+> class A {
+>"  ///     |[N1\\|]\t| <![CDATA[\t|"
+> /// |- | -: ||
+>"///  [N1]\t| -[N3`"
+> /// <div>
+>   void f(int x) {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// ` |
+< ///    | `1 | [N1#f(N1)] |
+<"/// |-|\t- |"
+< /// ||
+< /// |  | [N1]?>` ||
+< /// b `x`
+< /// b [N2] x
+< class A {}
+<
+> import p.N1;
+> import p.N2;
+>
+> /// ` |
+> ///
+> ///    | `1 | [N1#f(N1)] |
+>"/// |-|\t- |"
+> /// ||
+> /// |  | [N1]?>` ||
+> /// b `x`
+> /// b [N2] x
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"/// # | ](y ][N4] "
+< /// | --- |
+<"/// \t{@link N1 x}1[x][N3] |\t<? `` |\t|"
+< /// [N2#f(N3)] x
+< class B {}
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> class A {
+>   /// # | ](y ][N4]
+>   ///
+>   /// | --- | {@link N1 x}1[x][N3] | <? `` | | [N2#f(N3)] x
+>   class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// | *1 |  [x[N1]\\| "
+< /// |:-:| -:|
+<"/// [N3]| "
+<"/// | [N1#f(N2)] |\t |"
+< /// @since [x][N2]
+< /// a<a b="
+< enum A { X }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+>
+> /// | *1 |  [x[N1]\|
+> /// |:-:| -:|
+> /// [N3]|
+>"/// | [N1#f(N2)] |\t |"
+> /// @since [x][N2]
+> /// a<a b="
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @since | \[N1][][x][C | [N2][] |  [[N4]] {@code x} [[N1]]|
+<"///  |\t:-|:-: |--:|"
+< /// # h <b>
+< record A(int x) {}
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"///  | {@code x}-\t|\t"
+< /// |--:|
+< ///    |  [N2#f(N1\[\])] {@link N1 x}||
+<"///  | ]\t|\t"
+< /// `` |
+< class B {}
+< }
+<
+> import p.N1;
+> import p.N2;
+>
+> class A {
+>"  ///  | {@code x}-\t|"
+>   /// |--:|
+>   ///    |  [N2#f(N1\[\])] {@link N1 x}||
+>"  ///  | ]\t|"
+>   /// `` |
+>   class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+<"/// >    |  ![x](y |\t<!-- <a b=\"[N1]\"> |"
+<"/// > |\t-:|:-| "
+<"///  `[N2](x \"\\ |\t \u00e9 |\\`){@link N1 x} ||"
+< class B {}
+< }
+<
+> import p.N1;
+> import p.N2;
+>
+> class A {
+>   /// >
+>   /// >
+>"  /// >    |  ![x](y |\t<!-- <a b=\"[N1]\"> |"
+>"  /// > |\t-:|:-|"
+>"  ///  `[N2](x \"\\ |\t \u00e9 |\\`){@link N1 x} ||"
+>   class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// > |   ||
+< /// > -|-|-| :-:|
+<"/// >    |  [N1][] [N3] [x][C\t| <?][N4#f(N4)]\t|  ]([N1]) "
+<"/// >|  \\ |  "
+< int x;
+< }
+<
+> import p.N1;
+> import p.N3;
+> import p.N4;
+>
+> class A {
+>   /// >
+>   /// >
+>   /// > |   ||
+>   /// > -|-|-| :-:|
+>"  /// >    |  [N1][] [N3] [x][C\t| <?][N4#f(N4)]\t|  ]([N1])"
+>   /// >|  \ |
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///     | <?\`]([N3])|
+< /// |-
+< /// | [N3]\| ||
+<"///     |\t<a b=\"{@code x}\t"
+< ///
+< /// a![x][N3]
+< /// a{@link N1 x} |
+< interface A {}
+<
+> import p.N1;
+> import p.N3;
+>
+> ///     | <?\`]([N3])|
+> /// |-
+> /// | [N3]\| ||
+>"///     |\t<a b=\"{@code x}"
+> ///
+> /// a![x][N3]
+> /// a{@link N1 x} |
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// > | [N2] [[N1]] [N1] |  [N3]\t|"
+< /// >  |- |:-
+<"/// > | `x` ] [N3#f(N1\\|x)] |  *![x][N4][N2#f(N4)] |\t[N1#f(N4\\[\\])] |\t*>*\t"
+< /// > @since é
+< enum A { X }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// >
+> /// >
+>"/// > | [N2] [[N1]] [N1] |  [N3]\t|"
+> /// >  |- |:-
+>"/// > | `x` ] [N3#f(N1\\|x)] |  *![x][N4][N2#f(N4)] |\t[N1#f(N4\\[\\])] |\t*>*"
+> /// > @since é
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// | `[N1]\t|[N3][N2][] | "
+<"/// |---|\t---|:- |"
+< /// | b c [N4] *|  [x\|y][N3] | |
+<"/// | [N4] |\t[N1](y | `x`{@link N1 x}>\t|"
+< /// a[N3#f(N2)] |
+< enum A { X }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+>"/// | `[N1]\t|[N3][N2][] |"
+>"/// |---|\t---|:- |"
+> /// | b c [N4] *|  [x\|y][N3] | |
+>"/// | [N4] |\t[N1](y | `x`{@link N1 x}>\t|"
+> /// a[N3#f(N2)] |
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// | [N3][N4][] |`` |
+< ///  |:-|-
+<"///  | "
+<"///     | [N2]\t|  [N1] | [N4] "
+< /// | \|| | > [N2] |
+< /// # h [N3]
+< class A {
+< ///    |  | ![x][N1]|
+<"/// |-|\t-|"
+<"/// |-[N1](x \"?>|\t"
+< int x;
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// | [N3][N4][] |`` |
+> ///  |:-|-
+> ///
+> /// | | [N2] | [N1] | [N4] | \|| | > [N2] |
+> ///
+> /// # h [N3]
+> class A {
+>   ///    |  | ![x][N1]|
+>"  /// |-|\t-|"
+>   /// |-[N1](x "?>|
+>   int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// | `|[x](y | [N4][] \\[N1] ![x "
+< /// | --: | --:|-: |
+<"///    | [N3] | \\| ![N2] [N4\\|] |  [N1 | \")``[N1#f(N2\\|x)] | "
+<"/// |  \t| <?)|"
+<"///  |  |\t>\t|1\t| [N4#f(N2)] |1 [N2][] \\ |"
+< interface A {}
+<
+> import p.N3;
+> import p.N4;
+>
+> /// | `|[x](y | [N4][] \[N1] ![x
+> /// | --: | --:|-: |
+> ///    | [N3] | \| ![N2] [N4\|] |  [N1 | ")``[N1#f(N2\|x)] |
+>"/// |  \t| <?)|"
+>"///  |  |\t>\t|1\t| [N4#f(N2)] |1 [N2][] \\ |"
+> interface A {}
+
+< /// {@code x} x
+<"///    |\t\")<?![N2] | ![N3]\t|\t|"
+<"/// | ---| -:|\t--:|"
+<"///     | [N3] |[N2#f(N2)] |  \t|"
+< /// |  [N4] |  |  `|
+<"///  [N1 | ](y *\t| [N1][] | [N1]\t|  [N4] |"
+< /// |
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> /// {@code x} x
+> ///
+>"///    |\t\")<?![N2] | ![N3]\t|\t|"
+>"/// | ---| -:|\t--:|"
+>"///     | [N3] |[N2#f(N2)] |  \t|"
+> /// |  [N4] |  |  `|
+>"///  [N1 | ](y *\t| [N1][] | [N1]\t|  [N4] |"
+> ///
+> /// |
+> package q;
+>
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// |`x` |
+<"/// |\t---|"
+<"///     | -)<!--\t| "
+< /// @see N1 ]
+< ///
+<"///    | [N3][][x][N4]] |  [N3]\t| ](y [N2#f(N3)] "
+<"/// \t-:|---|---|"
+< /// ||
+<"/// |<http://x\t|<a b=\"[N3]\"> [N4] | ||"
+< /// b <? x
+< /// ?> |
+< class A {}
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// |`x` |
+>"/// |\t---|"
+>"///     | -)<!--\t|"
+> /// @see N1 ]
+> ///
+>"///    | [N3][][x][N4]] |  [N3]\t| ](y [N2#f(N3)]"
+>"/// \t-:|---|---|"
+> /// ||
+>"/// |<http://x\t|<a b=\"[N3]\"> [N4] | ||"
+> /// b <? x
+> /// ?> |
+> class A {}
+
+<"///     | [N4#f(N3)] "
+< /// |-:
+< /// | [N3](x " | [N1]*` | [N1]|
+<"/// \t[N1]![x][N2] |  |\t |\t"
+< ///
+< /// *
+< ///
+<"///     |\t<http://x` | \\|| [N2] {@code x}||"
+<"/// |\t---|--- |:-:|"
+<"///     |  <?1 |\t) |"
+< /// ***
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> ///     | [N4#f(N3)]
+> /// |-:
+> /// | [N3](x " | [N1]*` | [N1]|
+>"/// \t[N1]![x][N2] |  |\t |"
+> ///
+> /// *
+> ///
+>"///     |\t<http://x` | \\|| [N2] {@code x}||"
+>"/// |\t---|--- |:-:|"
+>"///     |  <?1 |\t) |"
+> /// ***
+> package q;
+>
+> import p.N1;
+> import p.N3;
+>
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// [N1][] x
+<"/// | [N4#f(N4)][N1](x \" |\t{@code x}[N2]\t"
+< ///  |-:|
+< /// | |
+<"/// | [x][N1] | \\|\t|\t"
+< /// |
+< /// a`[N1]` x
+<"///  |\t[N3#f(N4\\[\\])] ]([N4]) |\t"
+< ///     |---|
+< ///   *?> |
+<"///  | "
+< /// |
+< /// a[N2] |
+< /// b [N1] x
+< enum A { X }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// [N1][] x | [N4#f(N4)][N1](x " | {@code x}[N2] |-:| | | | [x][N1] | \| | | a`[N1]` x
+> ///
+>"///  |\t[N3#f(N4\\[\\])] ]([N4]) |"
+> ///     |---|
+> ///   *?> |
+> ///
+> /// | | a[N2] | b [N1] x
+> enum A {
+>   X
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// @param x    |  [x\\|y][N2] | )[N3] | "
+<"///  |\t:-| -| "
+<"///  | "
+<"/// |  |\ta |"
+< /// ```
+< /// b 1 x
+< class A {
+<"/// > | [N2][N1][][N1]\t| \t|"
+< /// > |- | :- |
+<"/// > \t\")\t| "
+< /// > b `x`
+< ///
+<"///  1 |\t-->\t||"
+< /// | - |-|
+<"/// | *\t|[[N4]]\t|\t\t||"
+< /// > [N1#f(N2)]
+< /// `[N4]`
+< int x;
+< }
+<
+! Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+<"/// >| \t| [N1]|\t``x`[N3]\t||"
+<"/// >:- |\t:-|\t--- "
+< ///
+< /// @since {@link N1 x}
+< ///    | [N1][] <![CDATA[||
+<"///  |\t:-|"
+< /// [N1]
+<"///    |\t`x\\|y`[x[N4] "
+<"/// | \\| [N2#f(N1\\[\\])] `| `x` | "
+< class A {
+< ///  [N4][] [N2#f(N2\|x)] ``| <![CDATA[ [N3#f(N3)] ` |
+<"/// |\t---|---"
+<"/// \t|\t[[N3]] ||"
+< /// # h [N1](x)
+< int x;
+< }
+<
+> import p.N1;
+> import p.N2;
+> import p.N3;
+> import p.N4;
+>
+> /// > | | [N1]| ``x`[N3] || :- | :-| ---
+> ///
+> /// @since {@link N1 x} | [N1][] <![CDATA[|| | :-| [N1] | `x\|y`[x[N4] | \| [N2#f(N1\[\])] `| `x` |
+> class A {
+>   ///  [N4][] [N2#f(N2\|x)] ``| <![CDATA[ [N3#f(N3)] ` |
+>"  /// |\t---|---"
+>"  /// \t|\t[[N3]] ||"
+>   ///
+>   /// # h [N1](x)
+>   int x;
+> }
+
+~
+< class A {
+<"/// ```java&#10;String s = \" \ud83d\ude00\" + 1\\ud83d; /* "
+< /// ```
+< int x;
+< }
+<
+! 3:21: illegal character: '\ud83d'
+
+~
+< class A {
+<"/// ```&amp;#xDE00;&#xA;void g() { f('&#xE800;'\\uude00); } // "
+< /// ```
+< void f() {}
+< }
+<
+! 3:17: illegal character: '\ude00'
+
+< class A {
+<"/// ```a&#13;int x = '\ue600' + '&#xD800;'; /* "
+< int x;
+< }
+<
+! 3:20: unclosed comment
+
+~
+< class A {
+< final static int q = 1;
+< /// ```&#xA;@X("&#xE000;"\uude00) int x;
+< int x;
+< }
+<
+! 5:7: illegal character: '\ude00'
+
+~
+< class A {
+<"/// ```&#10;int w; /* &#xDE00; */&#10;/* &#xD83D;  */\\uude00 // "
+< /// ```
+< void f() {}
+< }
+<
+! 4:9: illegal character: '\ude00'
+
+< class A {
+<"/// ```&NewLine;/*  &#xD800; /* "
+< void f() {}
+< int y = &#xE600;;
+< }
+<
+! 4:9: illegal start of expression
+
+~
+< class A {
+<"/// ```&#xE600;&#xA;int \\uude00b; int x = a\ue000; /* "
+< /// x
+< /// ```
+< void f() {}
+< }
+<
+! 3:5: illegal character: '\ude00'
+
+~
+< class A {
+<"/// ```java&#xA;int x = ~/*  &#xD83D;a */ \"&#xDFFF;a \";&#10;String s = \"a\" + 1L\\uude00;&#10;int w; /* a */ // "
+< /// ```
+< int x;
+< String s = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
+< }
+<
+! 4:20: illegal character: '\ude00'
+
+< class A {
+<"/// ```&#13;@X(1 + &amp;#xDE00;) int x; /* "
+< /// x
+< /// ```
+< int x;
+< }
+<
+! 3:8: illegal start of expression
+
+< class A {
+< final static int q = 1;
+<"/// ```&#xDFFF;&#xA;void g() { return \"\udb81\ude00a\"; }&#10;int a&#xDE00;; // "
+< void f() {}
+< }
+<
+! 6:6: illegal character: '\ude00'
+
+< class A {
+<"/// ```a&#10;0x\\ud83d&#10;/** &#56832; &#56832; */\ud83d\ude00 // "
+< /// ```
+< int x;
+< }
+<
+! 3:1: hexadecimal numbers must contain at least one hexadecimal digit
+
+~
+< class A {
+<"/// ```&NewLine;int x = 'c'\\uude00; int x = 1L; /* "
+< /// ```
+< void f() {}
+< }
+<
+! 3:12: illegal character: '\ude00'
+
+~
+< class A {
+<"/// ```&#xDFFF;&NewLine;\\ud83d;&#10;@X(1&#xE000;) int x;&#10;&#xDFFF; // "
+< /// x
+< /// ```
+< int x;
+< }
+<
+! 3:1: illegal character: '\ud83d'
+
+< class A {
+< /// ```&#13;@X(~/*  a */ 'c') int x;
+< void f() {}
+< }
+<
+> class A {
+>   /// ```
+>   /// ```
+>   @X(~ /*  a */'c')
+>   int x;
+>
+>   /// ```
+>   /// ```
+>   void f() {}
+> }
+
+< class A {
+<"/// ```&NewLine;int x = '&#xDFFF;'; int x = ~2L; \"\"\"\ue000"
+< void f() {}
+< }
+<
+! 3:30: illegal text block open delimiter sequence, missing line terminator
+
+~
+< class A {
+< final static int q = 1;
+< /// ```&#xDFFF;&#xA;int w;  int \ud83db; void g() { switch (a) { case 1L + &#56832;: } }
+< /// ```
+< int x;
+< }
+<
+! 5:13: illegal character: '\ud83d'
+
+< class A {
+<"/// ```&#10;int x = '\\ue600'; int x = \"b\"; /* "
+< /// x
+< /// ```
+< void f() {}
+< }
+<
+! 3:32: unclosed comment
+
+< import b.B;
+< import a.A;
+< class A {
+<"/// ```java&#13;@X(\udb81\ude00) int x;"
+< /// ```
+< void f() {}
+< }
+<
+! 6:4: illegal character: '\udb81\ude00'
+
+< class A {
+<"/// ```&#56832;&#xA;@X(\"b\" + \ue03d) int x; int x = -/* \udb81\ude00a */'&#xDE00;';"
+< int x;
+< }
+<
+! 3:10: illegal character: '\ue03d'
+
+< class A {
+<"/// ```&#13;int x = ~\"b\";&#10;int \\ue600b; /* "
+< /// x
+< /// ```
+< int x;
+< int y = 1;
+< }
+<
+! 4:5: illegal character: '\ue600'
+
+< class A {
+< /// ```&#13;int x = "&#56832;\uude00";
+< /// x
+< /// ```
+< void f() {}
+< int y = \u0041;
+< }
+<
+! 6:9: expected token: '\'; generated A instead
+
+~
+< class A {
+<"/// ```&#xDE00;&#13;int a\\ud83d;&#10;int x = \"&#xDFFF;\" + &#xDFFF;; // "
+< /// ```
+< int x;
+< }
+<
+! 3:6: illegal character: '\ud83d'
+
+< import b.B;
+< import a.A;
+< class A {
+<"/// ```\ue000&#10;String s = \" \" + -'&amp;#xDE00;'; // "
+< void f() {}
+< }
+<
+! 6:19: unclosed character literal
+
+< import b.B;
+< import a.A;
+< class A {
+<"/// ```a&#13;int x = \" &amp;#xDE00;\"; @X(+/* a */a) int x; void g() { switch (a) { case \"\ue000&#xDFFF;\" + '\udb81\ude00': } } /* "
+< /// ```
+< void f() {}
+< }
+<
+! 6:79: character literal contains more than one UTF-16 code unit
+
+~
+< import b.B;
+< import a.A;
+< class A {
+<"/// ```&#xDFFF;&#10;void g() { return -/** \\ue03d */'&#xD83D;'; } \\ud83d int y; // "
+< /// ```
+< String t = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
+< }
+<
+! 6:40: illegal character: '\ud83d'
+
+~
+< import b.B;
+< import a.A;
+< class A {
+<"/// ```\\ud83d\\ude00&NewLine;int x = '&#xE800;' + 1;&#10;//  \ue03da&#10;\\ud83db // "
+< /// x
+< /// ```
+< int x;
+< String s = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
+< }
+<
+! 8:1: illegal character: '\ud83d'
+
+< class A {
+<"/// ```a&#13;\ue600; // "
+< int x;
+< }
+<
+! 3:1: illegal character: '\ue600'
+
+~
+< class A {
+<"/// ```&#10;\\uude00 /* "
+< int x;
+< }
+<
+! 3:1: illegal character: '\ude00'
+
+< class A {
+<"/// ```&#13;void g() { switch (a) { case ~/* a */ \" \": } } int w;  \"&#xDE00;a&#xD83D; // "
+< /// x
+< /// ```
+< void f() {}
+< }
+<
+! 3:56: unclosed string literal
+
+< class A {
+< /// ```a&#10;int &#xE000;b;
+< int x;
+< }
+<
+! 3:5: illegal character: '\ue000'
+
+< class A {
+<"/// ```a&NewLine;\"\ue600"
+< /// ```
+< int x;
+< }
+<
+! 3:1: unclosed string literal
+
+~
+< class A {
+< /// ```java&#10;int a\uude00;
+< int x;
+< }
+<
+! 3:6: illegal character: '\ude00'
+
+< class A {
+<"/// ```&#xDE00;&#xA;int a\ue03d;"
+< void f() {}
+< }
+<
+! 3:6: illegal character: '\ue03d'
+
+~
+< class A {
+< final static int q = 1;
+< /// ```java&#13;int a\uude00;&#10;/* &#xD800; */😀
+< /// ```
+< int x;
+< String s = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
+< }
+<
+! 5:6: illegal character: '\ude00'
+
+< class A {
+<"/// ```&NewLine;'\ue600a "
+< /// x
+< /// ```
+< int x;
+< }
+<
+! 3:1: unclosed character literal
+
+< class A {
+<"/// ```&#xE000;&NewLine;1\\ue600 // "
+< int x;
+< }
+<
+! 3:1: illegal start of type
+
+< class A {
+< /// ```&#10;int x = 1L&#xD800;;
+< void f() {}
+< }
+<
+! 3:11: illegal character: '\ud800'
+
+< class A {
+<"/// ```&#13;\\\\u0041 /* "
+< /// x
+< /// ```
+< int x;
+< }
+<
+! 3:8: unclosed comment
+
+< class A {
+<"/// ```&#13;\"\"\"\\u0041 // "
+< /// ```
+< void f() {}
+< }
+<
+! 3:4: illegal text block open delimiter sequence, missing line terminator
+
+< class A {
+<"/// ```java&#13;'aa int \ue000b; // "
+< /// ```
+< int x;
+< }
+<
+! 3:1: unclosed character literal
+
+< class A {
+< /// ```java&#10;&amp;#xDE00;
+< /// ```
+< void f() {}
+< }
+<
+! 3:1: illegal start of type
+
+< class A {
+<"/// ```&NewLine;void g() { f('\ud83d\ude00' + a); } // "
+< int x;
+< }
+<
+! 3:14: character literal contains more than one UTF-16 code unit
+
+< class A {
+< /// ```&#xDE00;&#10;1\ue03d int \ue03db;
+< void f() {}
+< }
+<
+! 3:1: illegal start of type
+
+< class A {
+<"/// ```&NewLine;int w;  /* "
+< /// x
+< /// ```
+< void f() {}
+< }
+<
+! 3:9: unclosed comment
+
+< class A {
+< /// ```a&#13;\u0041b&#10;int w; /** a */
+< /// ```
+< int x;
+< }
+<
+! 3:8: <identifier> expected
+
+< import b.B;
+< import a.A;
+< class A {
+<"/// ```&#13;int x = ; /* "
+< int x;
+< }
+<
+! 6:9: illegal start of expression
+
+< class A {
+<"/// ```&#10;@X('&#xD800;') int x; /* "
+< /// ```
+< void f() {}
+< }
+<
+! 3:16: unclosed comment
+
+< class A {
+<"/// ```&NewLine;@X(-  \"b\") int x; /* "
+< /// ```
+< void f() {}
+< }
+<
+! 3:19: unclosed comment
+
+< class A {
+<"/// ```\\ue03d&#xA;int x = -/* a */ 2L; // "
+< /// ```
+< int x;
+< }
+<
+! 3:9: expected token: '2L'; generated /* a */ 2L instead
+
+< class A {
+<"/// ```a&#10;int x = -/*   */ 1; /* "
+< /// x
+< /// ```
+< int x;
+< }
+<
+! 3:21: unclosed comment
+
+< class A {
+<"/// ```java&#10;\" \udb81\ude00&#xD800; /* "
+< /// x
+< /// ```
+< void f() {}
+< }
+<
+! 3:1: unclosed string literal
+
+< class A {
+< /// ```java&#13;int x = - /* a */ 1;
+< /// x
+< /// ```
+< int x;
+< }
+<
+! 3:9: expected token: '1'; generated /* a */ 1 instead
+
+< class A {
+<"/// ```&NewLine;int a\\ue600;&#10;int a&#xD83D;; // "
+< int x;
+< }
+<
+! 3:6: illegal character: '\ue600'
+
+< class A {
+<"/// ```\ue03d&#13;int &amp;#xDE00;b; int x = 1L; /* "
+< void f() {}
+< }
+<
+! 3:4: <identifier> expected
+
+~
+< class A {
+< final static int q = 1;
+< /// ```a&NewLine;\ud83d
+< void f() {}
+< }
+<
+! 5:1: illegal character: '\ud83d'
+
+< class A {
+< /// ```&#10;/**  &#xDFFF;  */&#xDFFF;
+< void f() {}
+< int y = 1;
+< }
+<
+! 3:11: illegal character: '\udfff'
+
+< class A {
+<"/// ```&#xE600;&#13;0x&#xDFFF; // "
+< /// x
+< /// ```
+< void f() {}
+< }
+<
+! 3:1: hexadecimal numbers must contain at least one hexadecimal digit
+
+< class A {
+<"/// ```a&#10;int x = - /* a */1; // &#56832; /* "
+< void f() {}
+< }
+<
+! 3:9: expected token: '1'; generated /* a */1 instead
+
+< class A {
+<"/// ```&#56832;&#10;int a\\u0041; // "
+< /// x
+< /// ```
+< void f() {}
+< }
+<
+! 3:1: expected token: 'a\u0041'; generated aA instead
+
+< class A {
+< /// ```&#xDFFF;&#10;" &#xDE00;&#10;\ud83db
+< /// ```
+< void f() {}
+< }
+<
+! 3:1: unclosed string literal

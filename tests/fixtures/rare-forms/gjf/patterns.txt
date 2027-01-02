@@ -1,0 +1,533 @@
+# Patterns and the types in them
+
+~
+< class A { boolean b = o instanceof R(B<T>[]::m(int x)); }
+> class A {
+>   boolean b = o instanceof R(B<T>[]::m(int x));
+> }
+
+~
+< class A { boolean b = o instanceof R(B<T>[]::m x); }
+> class A {
+>   boolean b = o instanceof R(B<T>[]::m x);
+> }
+
+~
+< class A { boolean b = o instanceof R(@X B<T>[]::m x); }
+> class A {
+>   boolean b = o instanceof R(@X B<T>[]::m x);
+> }
+
+~
+< class A { boolean b = o instanceof R(@X B<T>[]::m(int x)); }
+! 1:38: annotations not allowed on record patterns
+
+~
+< class A { boolean b = o instanceof R(final B<T>[]::m x); }
+> class A {
+>   boolean b = o instanceof R(final B<T>[]::m x);
+> }
+
+~
+< class A { boolean b = o instanceof R(B<T>[]::<@X E>m(int x)); }
+! 1:47: annotations not allowed on record patterns
+
+~
+< class A { boolean b = o instanceof R(B<T>[]::m[0].f()::n x); }
+> class A {
+>   boolean b = o instanceof R(B<T>[]::m[0].f()::n x);
+> }
+
+~
+< class A { boolean b = o instanceof R(B<T>[]::m + 1 x); }
+> class A {
+>   boolean b = o instanceof R(B<T>[]::m + 1 x);
+> }
+
+~
+< class A { boolean b = o instanceof R(B<T>[]::m ? 1 : p x); }
+> class A {
+>   boolean b = o instanceof R(B<T>[]::m ? 1 : p x);
+> }
+
+~
+< class A { boolean b = o instanceof R(B<T>[]::m = p x); }
+> class A {
+>   boolean b = o instanceof R(B<T>[]::m = p x);
+> }
+
+~
+< class A { boolean b = o instanceof R(int.F[]::m x); }
+> class A {
+>   boolean b = o instanceof R(int.F[]::m x);
+> }
+
+~
+< class A { boolean b = o instanceof R(S(B<T>[]::m x)); }
+> class A {
+>   boolean b = o instanceof R(S(B<T>[]::m x));
+> }
+
+~
+< class A { boolean b = o instanceof R(int y, B<T>[]::m x); }
+> class A {
+>   boolean b = o instanceof R(int y, B<T>[]::m x);
+> }
+
+~
+< class A { void f() { switch (o) { case @X B<T>[]::m x -> { } } } }
+> class A {
+>   void f() {
+>     switch (o) {
+>       case @X B<T>[]::m x -> {}
+>     }
+>   }
+> }
+
+~
+< class A { void f() { switch (o) { case final B<T>[]::m x -> { } } } }
+> class A {
+>   void f() {
+>     switch (o) {
+>       case final B<T>[]::m x -> {}
+>     }
+>   }
+> }
+
+~
+< class A { void f() { switch (o) { case final B<T>[]::m(int x) -> { } } } }
+! 1:40: modifier final not allowed here
+
+< class A { boolean b = o instanceof R(B[]::m x); }
+! 1:41: <identifier> expected
+
+< class A { void f() { switch (o) { case R(B<T>[]::m x) -> { } } } }
+! 1:51: ')' or ',' expected
+
+< class A { void f() { switch (o) { case B<T>[]::m x -> { } } } }
+! 1:49: : or -> expected
+
+< class A { void f() { switch (o) { case int.F[]::m x -> { } } } }
+! 1:44: class expected
+
+~
+< class A { boolean b = o instanceof B<T>[]::<@X E>m(int x) && p instanceof @Y C<T>[]::n; }
+! Unexpected type tree: C<T>[]::n (...)
+
+~
+< class A { boolean b = o instanceof B<T>[]::<@X E>m(int x); boolean c = p instanceof @Y C<T>[]::n; }
+! Unexpected type tree: C<T>[]::n (...)
+
+~
+< class A { boolean b = o instanceof B<T>[]::<@X E>m(int x); Object c = new int @X [] @Y { }; }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+~
+< class A { boolean b = o instanceof @X B(int x) && p instanceof @Y C<T>[]::n; }
+! Unexpected type tree: C<T>[]::n (...)
+
+~
+< class A { int x = 99999999999; boolean b = p instanceof @Y C<T>[]::n; }
+! Unexpected type tree: C<T>[]::n (...)
+
+~
+< class A { boolean b = o instanceof R(@X D(int x)) && p instanceof @Y C<T>[]::n; }
+! Unexpected type tree: C<T>[]::n (...)
+
+~
+< class A { boolean b = p instanceof @Y C<T>[]::n[o instanceof R(@X D(int x))]; }
+! Unexpected type tree: C<T>[]::n[o instanceof R(D(int x))] (...)
+
+~
+< class A { Object o = (void final) -> 1; boolean b = p instanceof @Y C<T>[]::n; }
+! Unexpected type tree: C<T>[]::n (...)
+
+< class A { boolean b = o instanceof @X B(int x); int y = ; }
+! 1:36: annotations not allowed on record patterns
+
+< class A { boolean b = p instanceof @Y C<T>[]::n; int x = 99999999999; }
+! Unexpected type tree: C<T>[]::n (...)
+
+~
+< import p.X; import p.D; import q.E; class A { boolean b = !(o instanceof record [ ]<T>(yield<T> [] y); }
+! 1:102: ')' expected
+
+< class A { boolean b = !(o instanceof v\u0061r.G.G<?, int [], long [][ ]> (D.G (int x)); }
+! 1:87: ')' expected
+
+< class A { @X(o instanceof final D  x) int y;( }
+! 1:45: illegal start of type
+
+< class  /* d */ A { // e
+< boolean b = !(o instanceof long .@Y(1) F<long @p.X @/* c */Y [][]@
+<     X [ ], E > [ ][ ]@p.X [] /* c * ::m /(E.@p.X( (a) -> 1) G.@Y(v = "s") F [].@X G.F @Z @p.
+< X [][ ][] _); }
+! 3:30: unclosed comment
+
+< class A { boolean b = !(o instanceof E.var [].G.F [] #  _; }
+! 1:54: illegal character: '#'
+
+< class A { void f() { if o instanceof long [].H [ ] y) { } } }
+! 1:24: '(' expected
+
+< class A { boolean b = !(o instanceof yield @X [ ][]@Z [ ] x; }
+! 1:60: ')' expected
+
+< class A { boolean b = o instanceof final @Y _  record []  x; }
+! 1:45: underscore not allowed here
+
+< class A { boolean b = o instanceof void<T>[](void(_, int x)); }
+! 1:43: illegal start of expression
+
+< class A { int y = switch (o) { case yield [ ](var<?> ()) -> 1; }; }
+! 1:43: 'yield' is not allowed here
+
+< import p.X; import
+! 1:19: reached end of file while parsing
+
+< class A { boolean b = !(o instanceof< E.F.var [].H (record.var .G<T>.G ()); }
+! 1:37: illegal start of type
+
+< class A { void f() { switch (o) { case null when b -> { } default -> { } } } }
+! 1:45: guards are only allowed for case with a pattern
+
+< class A { void f() { switch (o) { case a [ .]@p.X @Z [] x -> { } default -> { } } } }
+! 1:44: illegal start of expression
+
+< import p.X; import int  p.D; import q.E; class A { boolean b = !(o instanceof D.G  _; }
+! 1:19: <identifier> expected
+
+< class A { void f() { switch (o) { <case D.G [][ ][].F.F []() -> { } default -> { } } } }
+! 1:35: case, default, or '}' expected
+
+< class A { boolean b = (o instanceof a [ final  ][].F [][ ][ ](
+<     long  y,  _)) && true; }
+! 1:40: ']' expected
+
+~
+< class A { void f()  { for (var.@p.X F @/* c */Y []
+< .F.G [](E.G<@X T>.G.G  (_)) : z) { } } }
+! 2:2: class expected
+
+< class A { @X(o instanceof a<@X T> <T>(@X final boolean [].F.@X H @X @Z [ ](_))) int y; @X  }
+! 1:75: <identifier> expected
+
+< class A { void f() {  int switch (o) { case boolean .G  () when g((int a) -> 1) -> { } } } }
+! 1:23: not a statement
+
+< class A { void f() { for (;
+! 1:28: reached end of file while parsing
+
+< class A { boolean b = a && o instanceof @X v\u0061r.var<.F [][] (D .F<T> [ ][][ ](int x, _)); }
+! 1:57: illegal start of type
+
+< class A { void f() { g((var [
+! 1:30: reached end of file while parsing
+
+< class A { boolean b = a && o i
+! 1:29: ';' expected
+
+< class A { void f() { g((yield.
+! 1:31: reached end of file while parsing
+
+< import p.X; import <p.D; import q.E; class A { void f() { for (@X final yield<E.F.G >.G  x : z) { } } }
+! 1:19: <identifier> expected
+
+< import p.X; import p.D; import q.E; class A { boolean b = ! var (o instanceof v\u0061r @Z [][][].H.F ; }
+! 1:101: ')' or ',' expected
+
+< class A { void f() { for (; o ins
+! 1:30: ';' expected
+
+< class A { void f() { g((@X final E.G [ ][][].F<? super E > .H<? super long [ ][ ][]
+<     .H > [][][ ] (fina
+! 2:17: <identifier> expected
+
+< class A { void f() { if (o instanc
+! 1:27: ')' expected
+
+< import p.X; import  ::m p.D; import q.E; class A { boolean b = a && o instanceof boolean []@X @Z [ ][ ] y; }
+! 1:19: <identifier> expected
+
+<"class A { void f() { switch (o) /* "
+! 1:33: unclosed comment
+
+< import p.X; import  p.D; import q.E; class  /* d */ A { boolean b = !(o  instanceof  /* d */ final @Y void(); }
+! 1:100: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof (@
+! 1:36: illegal start of type
+
+< import p.X;  var import p.D; import q.E; class A { void f() { for (; o instanceof @X long @X [] (var x); ) { } } }
+! 1:14: class, interface, annotation type, enum, record, method or field expected
+
+< class A { boolean b = o instanceof (v\u0
+! 1:36: illegal start of type
+
+< class A { void f() { for (_ : z) { } } }
+! 1:27: underscore not allowed here
+
+<"class A { boolean b = o instanceof final "
+! 1:42: reached end of file while parsing
+
+< class A { void f() { g((E ()) [-> 1); } }
+! 1:32: illegal start of expression
+
+< class A { void f() {[ for (; o instanceof record [][](var [ ][ ][].G.G<E.G , D<T>.G<@X T> , var.var [][]> [] x); ) { } } }
+! 1:21: illegal start of expression
+
+<"class A "
+< { int y = switch (o) { case // e
+<
+! 3:1: reached end of file while parsing
+
+< class A { boolean b = !(o instanceof D  _; }
+! 1:42: ')' expected
+
+<"class A { int y = switch (o) { case int [][ "
+! 1:44: reached end of file while parsing
+
+< class A { void f() { g((a [ ]()) -> 1); }  }
+! 1:30: '.class' expected
+
+< class A { @X(o instanceof a.var.F ]) int y; }
+! 1:34: ')' expected
+
+< class A { void f() { g((long  (_)) -> 1); } }
+! 1:31: '.class' expected
+
+< class A { boolean b = !(o instanceof D @Y []; }
+! 1:45: ')' expected
+
+< class A { boolean b = o instanceof v\u0061r ; }
+! 1:36: 'var' is not allowed here
+
+< import p.X; import p.D; import q.E; class A { void f() { g((v\u0061r.var.G [ >][ ].H [] (@X a<long .G.G<T> >.G<void> [] ())) -> 1); } }
+! 1:78: illegal start of expression
+
+< class A { void f() { g((long [][].H.@X @p.X F []
+! 1:35: class expected
+
+< class A { boolean b = (o instanceof D[].F /* c */
+! 1:42: reached end of file while parsing
+
+< class A { void f() { g((@X D.G [ ](_)) -> 1); } }
+! 1:35: '.class' expected
+
+< import p.X; import p.D; import q.E; class /* c */A { void f()  { switch // e
+< (o) { case int []. /* d */ F [] () -> { } default -> /* c */{
+! 2:62: reached end of file while parsing
+
+< class A { boolean b = o instanceof v\u0061r  (); }
+! 1:36: 'var' is not allowed here
+
+<"class A { void f() { for (@X int [ ][].H  () : z) "
+! 1:41: <identifier> expected
+
+< class A { void f() { for (boolean  () : z) { } } }
+! 1:27: not a statement
+
+< class A { boolean b = o instanceof var [].F [] x; }
+! 1:36: expected token: '['; generated x instead
+
+< class A { void f() { for (@X @E [][] _ : z) { } } }
+! 1:33: illegal start of type
+
+< class A { void f() { if (o instanceof (_<)) { } } }
+! 1:39: illegal start of type
+
+< class A { boolean b = o instanceof var<T>.G<?>  x; }
+! 1:36: expected token: '<'; generated x instead
+
+< class A { boolean b = o instanceof B<T>.C[][]::m[++(new int [] { (new int [] {  }) })].f(int x); }
+! 1:94: '.class' expected
+
+< class A { boolean b = o instanceof B<T>[]::m[(1[this] instanceof E.H<@p.Z ? extends E>.H [])].new D<E.G.G []>("s", 1)(); }
+! 1:70: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int.F[]::m.f(E v); }
+! 1:50: ')' or ',' expected
+
+< class A { boolean b = o instanceof B<T>[]::m.f(var v); }
+! 1:51: ')' or ',' expected
+
+< class A { boolean b = o instanceof int.F[]::m.f(int.F()); }
+! 1:53: class expected
+
+< class A { boolean b = o instanceof int[].F[]::m.f.f(E.H v); }
+! 1:56: ')' or ',' expected
+
+< class A { boolean b = o instanceof B<D>[]::m.f.new @X D()(); }
+! 1:52: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int.F[]::m.f(@p.Z E [] v); }
+! 1:59: '.class' expected
+
+< class A { boolean b = o instanceof B<E.H>[]::m.f(final int v); }
+! 1:50: illegal start of expression
+
+< class A { boolean b = o instanceof B<F.H.G [] @Y(1) []>[]::m(); }
+! 1:53: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int.F[]::<E @Y(1) []>m::n(); }
+! 1:48: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int[].F[]::m.f(F.H<E []> v); }
+! 1:59: '.class' expected
+
+< class A { boolean b = o instanceof int.F[]::m.f + 1.g(1).f(int x); }
+! 1:54: ';' expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::m.new D<?>()(int x); }
+! 1:56: illegal start of type
+
+< class A { boolean b = o instanceof B<T>.C[][]::<F []>m ? (b) : (b)(); }
+! 1:69: -> expected
+
+< class A { boolean b = o instanceof int.F[]::m.f(D(long v, int [] v)); }
+! 1:56: '.class' expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::m + "s".f(final D.G v); }
+! 1:58: illegal start of expression
+
+< class A { boolean b = o instanceof B<T>[]::m[-(switch (a) { case _ when (new int [b] []) -> { long v = this; } })] + (switch (1) { default: yield a; })[a.new D<? super D>("s") && a.f](); }
+! 1:161: illegal start of type
+
+< class A { boolean b = o instanceof B<T>[]::<E.G.G<D [] []> @X []>m(int v); }
+! 1:60: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int.F[]::m[(new int [] { ++1.g() })](); }
+! 1:65: '}' expected
+
+< class A { boolean b = o instanceof int[].F[]::<E [] [], @W(a = a) F>m::n(); }
+! 1:57: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int[].F[]::m[("s" instanceof E [] v)](); }
+> class A {
+>   boolean b = o instanceof int[].F[]::m[("s" instanceof E[] v)]();
+> }
+
+< class A { boolean b = o instanceof B<T>.C[][]::m.new D<int [], ?>(1["s"])(); }
+! 1:64: illegal start of type
+
+< class A { boolean b = o instanceof B<T>[]::m[((v, w [] []) -> { f(a); })](); }
+! 1:49: ')' expected
+
+< class A { boolean b = o instanceof int[].F[]::<int @p.Z []>m.f(E<F.G> [] v); }
+! 1:74: illegal start of expression
+
+< class A { boolean b = o instanceof B<T>.C[][]::m.f + ((long [] @p.Z []) b)(); }
+! 1:69: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int[].F[]::m.g(1.g(), (1 ? 1 : b))(int x); }
+! 1:53: ')' or ',' expected
+
+< class A { boolean b = o instanceof int[].F[]::m.f::n ? (a += 1) : 1.new D()(); }
+! 1:69: ';' expected
+
+< class A { boolean b = o instanceof B<T>[]::m + 1.new D<F.H, D.@Y(1) H>(1, b)(); }
+! 1:50: ';' expected
+
+< class A { boolean b = o instanceof int[].F[]::m.<F []>g((this) && 1.g())(int x); }
+! 1:69: ')' or ',' expected
+
+< class A { boolean b = o instanceof B<F []>[]::<long>m.f(E<E.G.G [] []>.H.H [] v); }
+! 1:79: illegal start of type
+
+< class A { boolean b = o instanceof B<F>[]::m + (new @X int ["s"])(E [] @p.Z [] v); }
+! 1:56: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof B<F<? super D.H>.G.H [] []>[]::m.f(D.H<D, E>.H v); }
+! 1:83: illegal start of type
+
+< class A { boolean b = o instanceof B<F<? super @p.Z E []>.H>[]::m.new D(1)(final int v); }
+! 1:48: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof B<T>[]::m.new D<@X long [], ? super long []>(a)(int x); }
+! 1:64: illegal start of type
+
+< class A { boolean b = o instanceof int.F[]::m[D<int []> @W(a = (b ? a : 1)) []::m](int x); }
+! 1:55: '.class' expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::m[(D<? super long, E> [] [] & int) f()]::n(); }
+> class A {
+>   boolean b = o instanceof B<T>.C[][]::m[(D<? super long, E>[][] & int) f()]::n();
+> }
+
+< class A { boolean b = o instanceof B<F []>[]::m.new D<int, int>(this, this) ? 1.g() : b(int x); }
+! 1:81: : expected
+
+< class A { boolean b = o instanceof B<T>[]::m[1.f[a.g(!1.new D(this))]](D<F.H>.H<F>.H<E.G> [] v); }
+! 1:57: ')' or ',' expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::m[1.g(this, this)](@W(a = "s") final F.H [] [] v); }
+! 1:52: ']' expected
+
+< class A { boolean b = o instanceof B<T>[]::m.f.g((v -> this), (new @W(a = "s") int [] { 1, 1 }))(); }
+! 1:80: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof int[].F[]::m[1.new D("s", 1)] ? (@p.Z int) this : 1[this](int x); }
+! 1:51: ']' expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::<long, int []>m::n.new D<? extends long>(a, a)(int x); }
+! 1:73: illegal start of type
+
+< class A { boolean b = o instanceof int.F[]::<int [], int>m.f ? a.new D(("s".new D<int, long []>(b, "s") instanceof D.H.H<F [], long> [] v)) == this : (switch (-1.g("s", a)) { default -> (new int [] [] {  }); default -> ((v, w [] []) -> {  }); })(_); }
+! 1:163: ')' expected
+
+< class A { boolean b = o instanceof B<long []>[]::m[D<? extends int> @W(a = F @p.Z []::new) []::new](int x); }
+! 1:54: illegal start of expression
+
+< class A { boolean b = o instanceof B<T>.C[][]::m.new D(((1.g(a, b)) instanceof var v), "s"[a.f])[f()](int x); }
+! 1:60: ')' expected
+
+< class A { boolean b = o instanceof B<F>[]::m[!1.new <F [] []>D("s", this)[(new int [] { b, "s" })]]::n(int x); }
+! 1:49: ']' expected
+
+< class A { boolean b = o instanceof int.F[]::<F.H>m["s".f::new] ? (new int [] { @Y(1) F [] []::m, b })::m : f()(); }
+! 1:80: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof B<T>[]::<D<long [], D.@X G.@X H>.@X G<int []>>m.f.f ? ++1.new D(this).f : this(); }
+! 1:94: : expected
+
+< class A { boolean b = o instanceof B<T>[]::<F, D.G>m::n[1.new <F.G.H, D>D<E.@X G.G, D>(1)] ? -f(1, 1) : 1(F<E> [] v); }
+! 1:59: ']' expected
+
+< class A { boolean b = o instanceof int[].F[]::m + (new int @p.Z [1]).<int []>g("s".g("s", 1) && f(), 1.g("s")::new)(); }
+! 1:104: ')' or ',' expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::m.new D<int []>((switch (this) { default:  default:  })) + this(@p.Z int v); }
+! 1:121: '.class' expected
+
+< class A { boolean b = o instanceof int.F[]::m.f ? (1.new D(this) instanceof int v) : new @Y(1) E<E, int []>("s", 1)(int x); }
+! 1:54: ')' expected
+
+< class A { boolean b = o instanceof int[].F[]::m[int::m] ? (E<? super E> []) 1 : this(D<@p.Z D []>(final long [] [] v, var v)); }
+! 1:97: '.class' expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::m[++new D<@p.Z int, int>().g()] ? int []::new : (a.new @X D<@X ?, int []>())(var v); }
+! 1:111: illegal start of type
+
+< class A { boolean b = o instanceof B<T>[]::<E>m.f ? 1.new D() : new E.H<D.H.G @X []>() { long v []; }(E.G.G<F.G, ? super @p.Z F> [] v); }
+! 1:55: : expected
+
+< class A { boolean b = o instanceof B<T>.C[][]::m.new D(D<F, ? super int []> @W(a = "s") []::new) + (new @Y(1) D [] { @X long []::new })(); }
+! 1:61: illegal start of expression
+
+< class A { boolean b = o instanceof B<E []>[]::<F.H.G>m.f + (switch (b) { case D [] [] v when 1 -> throw 1; })[D<D.G> []::<F []>new](int x); }
+> class A {
+>   boolean b =
+>       o
+>           instanceof
+>           B<E[]>[]::<F.H.G>m.f
+>               + (switch (b) {
+>                     case D[][] v when 1 -> throw 1;
+>                   })
+>                   [D<D.G>[]::<F[]>new](int x);
+> }
+
+< class A { boolean b = o instanceof B<T>[]::m.new D<E [], ? extends F<? super F [], F.G @p.Z [] []>.H.G<@Y(1) E.H [], ?> []>((E.G) "s")(int x); }
+! 1:58: illegal start of type
+
+< class A { boolean b = o instanceof B<T>.C[][]::m::n ? f((a += !(new int [] [] {  }))) : this(@p.Z E<E.G.@Y(1) G []>.G<int, @Y(1) ? super F.H> v); }
+! 1:143: illegal start of type

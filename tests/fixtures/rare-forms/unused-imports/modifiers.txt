@@ -1,0 +1,104 @@
+# Modifiers in every order and in every place
+
+< class A { default /* c */ sealed /*
+! 1:34: unclosed comment
+
+~
+< void f() { class B { static /** {@link B} */ { g(); return; } default non-sealed  { } non-sealed  { x } } }
+! 1:101: not a statement
+
+< class A { sealed non-s
+! 1:11: 'sealed' is not allowed here
+
+< default static /** @deprecated */ "x
+<  {
+! 1:35: unclosed string literal
+
+< class A { non  /* c = 1; non-sealed default /* c */ sealed  { ; } }
+! 1:59: ';' expected
+
+~
+< void f() { class B { non-sealed sealed /** {@link B} */ { /* c */ default /** d */ int x = 1, y; non-sealed  void f() { } } }
+! 1:101: not a statement
+
+~
+<"void f() { class B { protected non-sealed "
+<  static  R { } // c
+<  static /** d */ static default  if (a) { } } }
+! 3:18: repeated modifier
+
+< enum E { A(1) { default // c
+<  <T> void
+! 2:10: reached end of file while parsing
+
+< interface A { @X(1) non-sealed sealed  if (a) { } } int 1;
+! 1:32: 'sealed' is not allowed here
+
+< int x; sealed /** {@link B} */ final  {
+! 1:39: class, interface, annotation type, enum, record, method or field expected
+
+< class A { static non /** @deprecated */ A() { } sealed  } }
+! 1:49: 'sealed' is not allowed here
+
+< int x; static transient default  ; non-sealed sealed static  int f();
+! 1:34: class, interface, annotation type, enum, record, method or field expected
+
+< enum E { A, B; { B b; } default sealed static  {
+! 1:49: reached end of file while parsing
+
+~
+< import a.B;
+<"void f() { class B { default sealed /** {@link B} */ } /** {@link B} */ sealed non-sealed "
+<  { g(); return; } } }
+! 2:84: not a statement
+
+< import a.B;
+< class A { // c
+<  default final default  { } }
+! 3:16: repeated modifier
+
+< default  i
+! 1:10: reached end of file while parsing
+
+< record R(int a) { static #   { ; } }
+! 1:26: illegal character: '#'
+
+< static  } }
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< class A { /**
+! 1:11: unclosed comment
+
+< class A { void f() { interface C { default  <T> void f() { } { } } } }
+! 1:62: initializers not allowed in interfaces
+
+< default  int 1;
+! 1:10: class, interface, annotation type, enum, record, method or field expected
+
+< record R(int a) { default static   '' { } }
+! 1:36: empty character literal
+
+< class A { { } nativ
+! 1:20: reached end of file while parsing
+
+< @interface A { default /** d */ static  if (a) { } }
+! 1:41: statements not expected outside of methods and initializers
+
+< class A { default  } }
+! 1:20: illegal start of type
+
+< int x; class B { default sealed // c
+<  non-sealed  {} }
+! 2:5: <identifier> expected
+
+< class A { sealed synchron
+! 1:11: 'sealed' is not allowed here
+
+< class A { void  # f() { interface C { static  { B b; } } } }
+! 1:17: illegal character: '#'
+
+< enum E { A, B; if (a) { } }
+! 1:16: statements not expected outside of methods and initializers
+
+< interface A { static  = 1; }
+! 1:23: illegal start of type

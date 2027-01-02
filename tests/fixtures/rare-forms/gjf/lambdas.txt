@@ -1,0 +1,1747 @@
+# Lambdas with brackets, selectors or nameless parameters
+
+~
+< class A { void f() { b -> { }[]::g++; } }
+> class A {
+>   void f() {
+>     b -> {}[]::g++;
+>   }
+> }
+
+~
+< class A { void f() { b -> { }[]::g = a; } }
+> class A {
+>   void f() {
+>     b -> {}[]::g = a;
+>   }
+> }
+
+~
+< class A { void f() { b -> { }[]::g.h(); } }
+> class A {
+>   void f() {
+>     b -> {}[]::g.h();
+>   }
+> }
+
+~
+< class A { void f() { b -> { }[]::g.new C(); } }
+> class A {
+>   void f() {
+>     b -> {}[]::g.new C();
+>   }
+> }
+
+~
+< class A { void f() { b -> { }[]::g.super(); } }
+> class A {
+>   void f() {
+>     b -> {}[]::g.super();
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g++; } }
+> class A {
+>   void f() {
+>     b -> {}.@A g++;
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g[0] = a; } }
+> class A {
+>   void f() {
+>     b -> {}.@A g[0] = a;
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g.h(); } }
+> class A {
+>   void f() {
+>     b -> {}.@A g.h();
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g.<D>h(); } }
+> class A {
+>   void f() {
+>     b -> {}.@A g.<D>h();
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g.new C(); } }
+> class A {
+>   void f() {
+>     b -> {}.@A g.new C();
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g.super(); } }
+> class A {
+>   void f() {
+>     b -> {}.@A g.super();
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g(); } }
+! 1:22: java.lang.AssertionError: (b)->{ (...)
+
+~
+< class A { void f() { for (b -> { }[]::g++; ; ) { } } }
+> class A {
+>   void f() {
+>     for (b -> {}[]::g++; ; ) {}
+>   }
+> }
+
+~
+< class A { void f() { try (b -> { }[]::g.h) { } } }
+> class A {
+>   void f() {
+>     try (b -> {}[]::g.h) {}
+>   }
+> }
+
+~
+< class A { void f() { try (b -> { }.@A g.h) { } } }
+> class A {
+>   void f() {
+>     try (b -> {}.@A g.h) {}
+>   }
+> }
+
+~
+< class A { void f() { b -> { }[]::g + 1; } }
+! 1:36: not a statement
+
+~
+< class A { void f() { b -> { }[]::g ? a : c; } }
+! 1:36: not a statement
+
+~
+< class A { void f() { b -> { }.@A g instanceof D; } }
+! 1:36: not a statement
+
+~
+< class A { void f() { b -> { }[]::g = ; } }
+! 1:38: illegal start of expression
+
+~
+< class A { void f() { b -> { }[]::g++ } } }
+! 1:37: ';' expected
+
+~
+< class A { void f() { for (b -> { }.@A g.h() : c) { } } }
+! 1:44: ';' expected
+
+~
+< class A { void f() { for (b -> { }.@A g::h++ : c) { } } }
+! 1:45: ';' expected
+
+~
+< class A { void f() { b -> { }<D>; } }
+! 1:30: not a statement
+
+~
+< class A { void f() { b -> { }.g<D>; } }
+! 1:32: not a statement
+
+~
+< class A { void f() { b -> { }.g<D>(); } }
+! 1:32: not a statement
+
+~
+< class A { void f() { b -> { }.g<D>.h; } }
+! 1:35: not a statement
+
+~
+< class A { void f() { b -> { }.g<D>::h; } }
+! 1:32: not a statement
+
+~
+< class A { void f() { b -> { }<D>[]::h; } }
+! 1:22: not a statement
+
+~
+< class A { void f() { b -> { }.@A g<D>; } }
+! 1:35: not a statement
+
+~
+< class A { void f() { b -> { }.g < 1; } }
+! 1:35: illegal start of type
+
+~
+< class A { void f() { for (b -> { }.g<D> : c) { } } }
+! 1:27: bad initializer for for-loop
+
+~
+< class A { void f() { try (b -> { }.g<D>) { } } }
+! 1:37: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { () -> { }<D>; } }
+! 1:34: illegal start of expression
+
+~
+< class A { void f() { q -> q a; } }
+> class A {
+>   void f() {
+>     q -> q a;
+>   }
+> }
+
+~
+< class A { void f() { q -> { } a = b; } }
+> class A {
+>   void f() {
+>     q -> {} a = b;
+>   }
+> }
+
+~
+< class A { void f() { (int q) -> q a; } }
+> class A {
+>   void f() {
+>     (int q) -> q a;
+>   }
+> }
+
+~
+< class A { void f() { (p, q) -> q a, b; } }
+> class A {
+>   void f() {
+>     (p, q) -> q a, b;
+>   }
+> }
+
+~
+< class A { void f() { for (q -> q a; ;) g(); } }
+> class A {
+>   void f() {
+>     for (q -> q a; ; ) g();
+>   }
+> }
+
+~
+< class A { void f() { for (q -> q a : b) g(); } }
+> class A {
+>   void f() {
+>     for (q -> q a : b) g();
+>   }
+> }
+
+~
+< class A { void f() { for (switch (x) { } a; ;) g(); } }
+> class A {
+>   void f() {
+>     for (switch (x) {
+>             }
+>             a;
+>         ; ) g();
+>   }
+> }
+
+~
+< class A { void f() { try (q -> q a = b) { } } }
+> class A {
+>   void f() {
+>     try (q -> q a = b) {}
+>   }
+> }
+
+~
+< class A { void f() { try (switch (x) { } a = b) { } } }
+> class A {
+>   void f() {
+>     try (switch (x) {
+>         }
+>         a = b) {}
+>   }
+> }
+
+~
+< class A { void f() { for (() -> { } : b) g(); } }
+! 1:27: bad initializer for for-loop
+
+~
+< class A { void f() { b -> { }[] x; } }
+> class A {
+>   void f() {
+>     b -> {}[] x;
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.@A g x = c; } }
+> class A {
+>   void f() {
+>     b -> {}.@A g x = c;
+>   }
+> }
+
+~
+< class A { void f() { b -> { }.g<D> x; } }
+> class A {
+>   void f() {
+>     b -> {}.g<D> x;
+>   }
+> }
+
+~
+< class A { void f() { for (b -> { }[] x : c) { } } }
+> class A {
+>   void f() {
+>     for (b -> {}[] x : c) {}
+>   }
+> }
+
+~
+< class A { void f() { try (b -> { }[] x = c) { } } }
+> class A {
+>   void f() {
+>     try (b -> {}[] x = c) {}
+>   }
+> }
+
+~
+< class A { void f() { for (b -> { }.g : c) { } } }
+! 1:27: bad initializer for for-loop
+
+< class A { void f() { switch (x) { } a; } }
+! 1:37: not a statement
+
+< class A { void f() { x = q -> q a; } }
+! 1:32: ';' expected
+
+< @X(when /* c */
+! 1:8: reached end of file while parsing
+
+< class A { Object o = (b , non , when )
+! 1:39: reached end of file while parsing
+
+< class ->
+! 1:6: <identifier> expected
+
+< @X((a. ...
+! 1:7: <identifier> expected
+
+< Object o = when // d
+<  [] -> { return
+! 2:5: '.class' expected
+
+< class A { @X(x = (non // d
+<  [] // d
+<  [
+! 3:3: reached end of file while parsing
+
+< class A { Object o = (when , sealed->a + 1; }
+! 1:36: ')' expected
+
+< class A { Object o = [
+! 1:22: illegal start of expression
+
+< class A { Object o = ]
+! 1:22: illegal start of expression
+
+< class A { Object o = ->
+! 1:22: illegal start of expression
+
+< class A { Object o = non =
+! 1:27: reached end of file while parsing
+
+< class A { Object o = (this]
+! 1:27: ')' expected
+
+< class A { Object o = var 1; }
+! 1:25: ';' expected
+
+< class A { Object o = x ? (D< ]
+! 1:30: illegal start of expression
+
+< @X((a, non) { g(); }) class A { }
+! 1:12: -> expected
+
+< class A { void f() { g((final a, [
+! 1:32: <identifier> expected
+
+< class A { void f() { x = int->1; } }
+! 1:29: '.class' expected
+
+< class A { Object o = (D) this -> 1; }
+! 1:30: ';' expected
+
+< class A { Object o = assert[ ] { }; }
+! 1:22: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { void f(Object o) { switch [
+! 1:36: '(' expected
+
+< class A { void f(int x @X((a, module,
+! 1:38: reached end of file while parsing
+
+< class A { void f(Object o) { switch ...
+! 1:36: '(' expected
+
+< class A { Object o = (yield, b // d
+<  @ ,
+! 2:3: <identifier> expected
+
+< class A { Object o = (a @X(x = 2) [ ] @ [
+! 1:40: <identifier> expected
+
+< class A { Object o = a.b // d
+<  [] (c[], d)
+! 2:5: '.class' expected
+
+< class A { void f(@X((sealed [\u005d,a.b) (c "
+! 1:29: 'sealed' is not allowed here
+
+< class A { Object o = (b, module) = { g(); }; }
+! 1:33: -> expected
+
+< class A { Object o = (c @X() [ ][#],var)->a; }
+! 1:34: illegal character: '#'
+
+< class A { Object o = (D) (int a,assert // d
+<  []
+! 1:33: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+<  A {
+! 1:2: class, interface, annotation type, enum, record, method or field expected
+
+< @X((
+! 1:5: reached end of file while parsing
+
+< class A { void f(Object o) { switch (o) { case ]
+! 1:48: illegal start of expression
+
+< class A { Object o = (b /* c */ @X [ ...,a,a...) ->
+! 1:38: illegal start of expression
+
+< @X(( []
+! 1:6: illegal start of expression
+
+< class )
+! 1:6: <identifier> expected
+
+< class ]
+! 1:6: <identifier> expected
+
+< class A { Object o = (D) when switch (a) { default -> 1
+! 1:30: ';' expected
+
+< Object )
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { @X(x = enum@X @Y [\u005d @X { g(); }) int y; }
+! 1:18: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { Object o = (non /* c */ [/* e */], a... (1); }
+! 1:50: <identifier> expected
+
+< class A { Object o = (D & E) (a.b // d
+<  [] \u005b] = 1; }
+! 2:13: '.class' expected
+
+< class A { Object o = this switch (a) { default -> 1; }; }
+! 1:26: ';' expected
+
+< @X((int ]
+! 1:9: '.class' expected
+
+< class A ;
+! 1:8: '{' expected
+
+< class A [
+! 1:8: '{' expected
+
+< class A { Object o = (a.b[] , D b // d
+<  [/* e */] , x@X( ->
+! 2:19: illegal start of expression
+
+< class A { )
+! 1:11: illegal start of type
+
+< class A { ,
+! 1:11: illegal start of type
+
+< class A { ;
+! 1:12: reached end of file while parsing
+
+< class A { ]
+! 1:11: illegal start of type
+
+< class A { void f(int x @X((non [] // d
+<  [] { g(); }) []) { } }
+! 2:5: '.class' expected
+
+< class A { {
+! 1:12: reached end of file while parsing
+
+< class A { Object o = b // d
+<  [] switch (a) { default -> 1; }; }
+! 2:5: '.class' expected
+
+< Object o = (
+! 1:13: reached end of file while parsing
+
+< class A { ->
+! 1:11: illegal start of type
+
+< @X((c\u005b],
+! 1:13: '.class' expected
+
+< class A  void
+! 1:8: '{' expected
+
+< class A { ...
+! 1:11: illegal start of type
+
+< class A { Object o = permits /* c */ [ ] [] @X -> { return 1; }; }
+! 1:45: illegal start of expression
+
+< class A {  f(@
+! 1:15: reached end of file while parsing
+
+< @X(when = a) import p.X;
+! 1:14: class, interface, annotation type, enum, record, method or field expected
+
+< class A { boolean o = a instanceof @X((c /* c */ [ ] , var)->{ "a) B b && (a[]); ->
+! 1:64: unclosed string literal
+
+~
+< void f() { g((var /* c */ @X @Y [/* e */],
+<       when // d
+<  [\u005d,
+<       when[/* e */] /* c */ [ ]) -> { }::m); }
+! 4:42: not a statement
+
+~
+< Object o = (a /* c */ \u005b][] , _ [/* e */])->{ }.g(1;
+! 1:35: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { Object o = (@ ->
+! 1:24: <identifier> expected
+
+< class A { void f() { try }
+! 1:25: '{' expected
+
+< class A { Object o = (D & ;
+! 1:27: illegal start of expression
+
+< class A { A() { this((non@ [
+! 1:27: <identifier> expected
+
+< @X((when, -> (int d, e) -> 1) int x;
+! 1:10: ')' expected
+
+< class A { Object o = a -> (permits ->
+! 1:38: reached end of file while parsing
+
+< class A { void f() { try (g((permits // d
+! 1:37: reached end of file while parsing
+
+< @X((a... [/* e */], record) -> a) package a;
+! 1:9: <identifier> expected
+
+< class A { D<@X(enum { case 1: }) E> x = 1; }
+! 1:16: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< int
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< { (
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object o = (D & ) (\u0061 /* c */ []@X
+! 1:27: illegal start of type
+
+< class A { boolean o =  instanceof B b && g((a[],
+! 1:24: illegal start of expression
+
+< class A { void f(Object o) { switch (o) { case [
+! 1:48: illegal start of expression
+
+< @X( ]
+! 1:5: illegal start of expression
+
+< class A { Object o = sealed (d @X [], e) -> (f[], g
+! 1:37: '.class' expected
+
+< class A { Object o = final a,
+<       a.b -> { }::m; }
+! 1:22: illegal start of expression
+
+< void ,
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @X((var
+! 1:8: reached end of file while parsing
+
+< class "
+! 1:7: unclosed string literal
+
+< class ;
+! 1:6: <identifier> expected
+
+< class A { Object o = x ? when { case 1: } : (a[0], b); }
+! 1:30: : expected
+
+< record A
+! 1:9: reached end of file while parsing
+
+< class A ,
+! 1:8: '{' expected
+
+< class A ]
+! 1:8: '{' expected
+
+< class A { void f() { g((yield \u005b][][], )->b -> 1); } }
+! 1:31: 'yield' is not allowed here
+
+< class A }
+! 1:8: '{' expected
+
+< void f( ;
+! 1:9: illegal start of type
+
+< class A { void f() { x = (a.b,sealed[/* e */] # -> { case 1
+! 1:47: illegal character: '#'
+
+< @X((yield@p
+! 1:10: reached end of file while parsing
+
+< class A ...
+! 1:8: '{' expected
+
+< class A { Object o = (a // d
+<  @X [\u005d @p.X [\u005d,record #
+! 2:33: illegal character: '#'
+
+< {  // d
+<  []
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { int x = switch (a) { case 1 -> enum // d
+<  [ ] // d
+<  [
+! 1:42: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< @X(a { if (a
+! 1:5: ')' expected
+
+< class A { void f() { assert (x, sealed) -> { if (a) else; }; } }
+! 1:53: 'else' without 'if'
+
+< class A { void f() { x = (non \u005b] X [],
+<       record,
+<       D
+! 2:7: 'record' is not allowed here
+
+< @X(when = a ;
+! 1:12: ')' expected
+
+<   // d
+<  []->{ }
+! 2:2: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object o = (a @X((D[] a,this,yield [/* e */],c) -> { "a) [],
+! 1:64: unclosed string literal
+
+< class A { int ]
+! 1:14: <identifier> expected
+
+< @X((a[])) int x;
+! 1:9: illegal start of expression
+
+< @X((var a , a) [
+! 1:4: invalid lambda parameter declaration (...)
+
+< Object o = (a[ ;
+! 1:16: illegal start of expression
+
+< @X((D[] a,a[]) ->
+! 1:4: invalid lambda parameter declaration (...)
+
+< @X((a @X []) -> 1
+! 1:14: illegal start of expression
+
+~
+< void f() { ((a, a
+! 1:12: not a statement
+
+< class A {  o = (a,
+! 1:13: <identifier> expected
+
+< class A { void f )
+! 1:18: '(' expected
+
+< class A { void f ,
+! 1:18: '(' expected
+
+< class A { int x = }
+! 1:19: illegal start of expression
+
+< class A { void f ->
+! 1:18: '(' expected
+
+< class A { void f( ,
+! 1:19: illegal start of type
+
+< class A { void f() { return when // d
+<  [ ] /* c */ \u005b]->(c[], d) -> 1; } }
+! 2:21: '.class' expected
+
+< void f() { g((a[]))
+! 1:19: illegal start of expression
+
+< class A { void f( ->
+! 1:19: illegal start of type
+
+< class A { void f() {
+<     g(x,
+<         (D) ( // d
+<   _ \u005b] , var // d
+<   )->(1));
+<   }
+< }
+! 4:3: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f(@X(g(x, ( // d
+<   permits /* c */ [ ],
+<       _ [\u005d
+<     [/* e */],
+<       when ) -> { g(); }, y)) int x) { } }
+! 3:7: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { Object o = (D & E) (c [], x )->(1); }
+! 1:30: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X(( sealed[ ],_,_ // d
+<   ) -> (x) -> 1) class A { }
+! 1:4: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { A() { this(1, (
+<     _ [], c )->x -> 1); } }
+! 2:5: the underscore keyword '_' is not allowed to be followed by brackets
+
+< enum A { B(1, (int a) -> ( c
+<     [\u005d,_ )->a), C }
+! 1:26: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X(( /* c */ sealed [],_,when,module ) -> a) class A { }
+! 1:4: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { A() { this(1, (x) -> ( a[],b,b ) ->
+<   { }); } }
+! 1:30: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { @X Object o = new D((
+<     a [], when) -> a) { }; }
+! 1:31: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X((D & E) ( yield @X(1)  [/* e */],var
+<     )->a) class A { }
+! 1:12: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X((int a) -> ( sealed, X[], when
+<     ) ->
+<   { }) class A { }
+! 1:15: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< Object o = (permits,record // d
+<   [],x
+<     )->{ };
+< void f() { }
+! 1:12: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f(int x @X((( record
+<     [ ], _ )->1)) []) { } }
+! 1:28: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< enum A { B(1, g(x, ( var [] [\u005d,\u0061 ) ->
+<   { }, y)), C }
+! 1:20: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X(g((\u0061 [\u005d
+<     [][], b, \u0061 )->x -> 1)) class A { }
+! 1:6: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X(g(( module /* c */ @Y  [/* e */] , module ) -> { })) class A { }
+! 1:6: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X(new D(( // d
+<   when @p.q.Y  [], \u0061, b )->1) { }) class A { }
+! 1:10: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< import p.Y;
+< import p.Z;
+< class A { @X(( x /* c */ @X(1) [\u005d[\u005d [\u005d , var // d
+<   ) ->
+<   ( // d
+<   when [] // d
+<   [ ][/* e */] , _ \u005b] , X /* c */ )->a) int y; ; }
+! 7:18: the underscore keyword '_' is not allowed to be followed by brackets
+
+< enum A { B(1, x ? ( var // d
+<   [\u005d , yield , when )->1 : null), C }
+! 1:19: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< Object o = (\u0061 // d
+<   [\u005d[] [\u005d , c ) -> a + 1;
+< void f() { }
+! 1:12: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { @X Object f() { return (D) ( sealed // d
+<   [] , _)->(Y) a; } }
+! 1:38: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { A() { this(1, ( module [\u005d
+<     [\u005d , X ) -> a + 1); } }
+! 1:25: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() {
+<     g(x,
+<         ((yield [],b ) ->
+<   x -> 1));
+<   }
+< }
+! 3:10: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() { x = ( c @X(Z.class)  [/* e */] , c , record)->a; } }
+! 1:26: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< enum A { B(1, x ? ( b [],
+<       permits,
+<       \u0061 ) -> (1) : null), C }
+! 1:19: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { @X(( when /* c */ [],b // d
+<   [],\u0061,\u0061) -> { }) int y; ; }
+! 1:14: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f(@X((_ , \u0061
+<     [] , \u0061) ->
+<   { g(); }) int x) { } }
+! 1:21: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< enum A { B(1, (record \u005b] \u005b], \u0061, record )->{ return 1; }), C }
+! 1:15: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() { for (int x : ( /* c */ sealed
+<     [] , X )->(1)) { } } }
+! 1:35: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< enum A { B(1, ( /* c */ when @Y({1, 2}) // d
+<    [],c ) -> { return 1; }), C }
+! 1:15: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< enum A { B(1, (a
+<     @X(x = Z.V)
+<      [ ] , _ /* c */ )->{ ; Z.f(); ; }), C }
+! 1:15: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X(new D(( /* c */ \u0061 @X()  [\u005d, _ )->{ ; Z.f(); ; }) { }) class A { }
+! 1:51: ';' expected
+
+< enum A { B(1, (D & E) ( // d
+<   yield @X() [/* e */] // d
+<   [],b,X ) -> a), C }
+! 1:23: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() { x = (D & E) ( /* c */ X [],a // d
+<   )->{ ; Z.f(); ; }; } }
+! 1:34: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f(int x @X(g(x, ( permits@Y  [],_ /* c */ )->a + 1, y)) []) { } }
+! 1:32: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() { x = (D & E) ( _ @p.X  [\u005d, c
+<     ) -> { return 1; }; } }
+! 1:34: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X((x) -> (
+<     x@Y // d
+<    [ ],permits /* c */ ) ->
+<   { ; Z.f(); ; }) class A { }
+! 4:9: ';' expected
+
+< Object o = (int a) -> ( // d
+<   sealed /* c */ [],yield // d
+<   )->{ };
+< void f() { }
+! 1:23: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f(@X(g((x) -> x, ( sealed [] [], record ) -> (x) -> 1)) int x) { } }
+! 1:31: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< enum A { B(1, x ? (
+<     sealed \u005b] // d
+<   @Y  [ ], a ) -> (x) -> 1 : null), C }
+! 1:19: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X(( /* c */ X,
+<       \u0061,
+<       record @X  [/* e */],
+<       X) -> a) class A { }
+! 1:4: expected token: '\'; generated a instead
+
+< Object o = x ? (record@Y({1, 2}) /* c */  [ ] [], module, _ )->1 : null;
+< void f() { }
+! 1:16: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { A() { this(1, x ? ( /* c */ b @Y({1, 2})  [/* e */],_
+<     )->1 : null); } }
+! 1:29: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() {
+<     g(x,
+<         new D(( permits [], yield ) -> { }) { });
+<   }
+< }
+! 3:15: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { @X(x ? ( _ @Y({@Z(1), @Z}) // d
+<    [/* e */] , var )->{ } : null) int y; ; }
+! 1:18: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() { try (R r = (D) (
+<     module /* c */ [],_ ) ->
+<   { g(); }) { } } }
+! 1:37: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() { for (int x : (
+<     permits
+<     @Y  [],when /* c */ )->{ }) { } } }
+! 1:35: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< import p.Y;
+< import static p.Z.V;
+< @X(( var,var
+<     @X  \u005b],a
+<     )->{ }) class A { }
+! 3:4: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { A() { this(1, (D & E) ( when,\u0061,var @X(Z.class)  [ ],\u0061 ) ->
+<   a); } }
+! 1:33: expected token: '\'; generated a instead
+
+< class A { void f() {
+<     g(x,
+<         g(x, ( // d
+<   _ , X\u005b] , a) ->
+<   1, y));
+<   }
+< }
+! 3:14: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f(int x @X(x ? (\u0061 [/* e */], X) ->
+<   { return 1; } : null) []) { } }
+! 1:31: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f() { for (int x : (D & E) (
+<     \u0061 [],when,var ) -> { g(); }) { } } }
+! 1:43: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { Object f() { return (int a) -> ( when,x [],module [],module // d
+<   ) -> { }; } }
+! 1:42: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< @X((int a) -> ( // d
+<   module , _ // d
+<   [\u005d , yield ) ->
+<   { ; Z.f(); ; }) class A { }
+! 2:12: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f(@X((D & E) ( /* c */ _
+<     \u005b] /* c */ [\u005d,b) -> (1)) int x) { } }
+! 1:39: the underscore keyword '_' is not allowed to be followed by brackets
+
+< enum A { B(1, (int a) -> ( yield /* c */ [/* e */],
+<       \u0061
+<     )->{ ; Z.f(); ; }), C }
+! 1:26: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< import p.X;
+< import p.Z;
+< Object o = (D) (when @Y({1})  [ ],
+<       permits)->(1);
+< void f() { }
+! 3:16: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< Object o = (int a) -> ( _
+<     @Y [ ] , permits [ ]
+<     []
+<     [] , x
+<     ) -> a;
+< void f() { }
+! 1:23: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< class A { void f(@X(x ? (when // d
+<   @Y({1, 2}) [\u005d,
+<       x) -> { } : null) int x) { } }
+! 1:25: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)
+
+< import p.X;
+< import p.Y;
+< class A { @X((D & E) ( // d
+<   _ [ ],
+<       b
+<     ) -> { }) int y; ; }
+! 4:3: the underscore keyword '_' is not allowed to be followed by brackets
+
+~
+< <T> @X(() -> { () -> { }++[]; }) void f() { }
+! 1:27: ';' expected
+
+< void f() { () -> { }.super; }
+! 1:27: '(' expected
+
+< class A { void f() { b -> c[]++
+! 1:30: '.class' expected
+
+< void f() { () -> { }  ? a : c; }
+! 1:23: not a statement
+
+< class A { void f() { b -> { }++[]
+! 1:32: ';' expected
+
+< class A { void f() { b -> c[1 + ] } }
+! 1:33: illegal start of expression
+
+< class A { void f() { b -> c<D> : x; } }
+! 1:32: illegal start of expression
+
+< class A { void f() { (D) b -> c[]::; } }
+! 1:36: <identifier> expected
+
+~
+< <T> @X(() -> { b -> { }[; }) void f() { }
+! 1:24: not a statement
+
+~
+< class A { void f() { () -> { }[]::g++ x; } }
+! 1:38: ';' expected
+
+< class A { void f() { for (b -> c# : c) { } } }
+! 1:33: illegal character: '#'
+
+< class A { void f() { try (() -> { }[]::) { } } }
+! 1:40: <identifier> expected
+
+~
+< class A { void f() { try (b -> { }[]::g++) { } } }
+! 1:40: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { for (b -> { }[]:: : c) { } } }
+! 1:39: <identifier> expected
+
+< class A { void f() { switch (a) { case b -> c -- -> { } } } }
+! 1:49: ';' expected
+
+< void f() { b -> c ; }
+! 1:12: not a statement
+
+< void f() { b -> c#; }
+! 1:18: illegal character: '#'
+
+< void f() { b -> { }#; }
+! 1:20: illegal character: '#'
+
+< void f() { b -> { }[]; }
+! 1:20: not a statement
+
+< void f() { () -> { }.1; }
+! 1:12: not a statement
+
+< void f() { b -> { } @A; }
+! 1:21: illegal start of expression
+
+< void f() { () -> { }[0]; }
+! 1:21: not a statement
+
+< void f() { b -> { }.g<D; }
+! 1:22: not a statement
+
+~
+< void f() { b -> c.@A g.h; }
+! 1:24: not a statement
+
+< void f() { b -> { }.<D>g; }
+! 1:25: '(' expected
+
+~
+< void f() { b -> { }::g[]; }
+! 1:23: not a statement
+
+~
+< void f() { () -> { }.@A 1; }
+! 1:22: not a statement
+
+< void f() { () -> { }.g[0]; }
+! 1:23: not a statement
+
+~
+< void f() { () -> { }<D>[]; }
+! 1:23: not a statement
+
+~
+< void f() { b -> c.@A g::h; }
+! 1:25: not a statement
+
+< void f() { b -> { } @A []; }
+! 1:21: not a statement
+
+~
+< void f() { b -> { }.g()[]; }
+! 1:24: not a statement
+
+~
+< void f() { b -> { }[1 + ]; }
+! 1:20: not a statement
+
+~
+< void f() { () -> { } + 1[]; }
+! 1:22: not a statement
+
+~
+< void f() { () -> { }.class; }
+! 1:21: not a statement
+
+< void f() { () -> { }.g < 1; }
+! 1:24: not a statement
+
+< void f() { () -> { }.g[][]; }
+! 1:23: not a statement
+
+~
+< void f() { b -> { }.g<D>[]; }
+! 1:25: not a statement
+
+~
+< void f() { b -> { }.g[0][]; }
+! 1:25: not a statement
+
+~
+< void f() { () -> { }.@A g(); }
+! 1:12: java.lang.AssertionError: ()->{ (...)
+
+~
+< void f() { b -> { }::g.@A h; }
+! 1:23: not a statement
+
+~
+< class A { void f() { b -> { } x
+! 1:32: reached end of file while parsing
+
+< void f() { () -> { }.@A this; }
+! 1:25: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { Object x = b -> c[]; }
+! 1:30: '.class' expected
+
+< class A { void f() { b -> c[ } }
+! 1:30: illegal start of expression
+
+< class A { void f() { b -> c[0][]
+! 1:32: illegal start of expression
+
+~
+< void f() { b -> { }.<D>@A g(); }
+! 1:20: not a statement
+
+< void f() { b -> { }.@A <D>g(); }
+! 1:23: <identifier> expected
+
+< class A { void f() { () -> { } @A
+! 1:32: reached end of file while parsing
+
+< class A { void f() { b -> c.super
+! 1:34: reached end of file while parsing
+
+< class A { void f() { b -> c[0 } }
+! 1:30: ']' expected
+
+< class A { void f() { b -> c[] + 1
+! 1:31: '.class' expected
+
+< class A { Object x = b -> c[].g; }
+! 1:31: class expected
+
+< class A { Object x = b -> { }.1; }
+! 1:30: ';' expected
+
+< class A { void f() { b -> c<D> } }
+! 1:32: illegal start of expression
+
+< class A { void f() { b -> { }.@A 1
+! 1:33: <identifier> expected
+
+< class A { Object x = b -> c.<D>g; }
+! 1:33: illegal start of expression
+
+< class A { Object x = b -> c<D>[]; }
+! 1:33: illegal start of expression
+
+< class A { Object x = b -> { }(1); }
+! 1:30: ';' expected
+
+< class A { void f() { (b -> c ); } }
+! 1:22: not a statement
+
+<"class A { void f() { x((b -> c), "
+! 1:34: reached end of file while parsing
+
+<"class A { void f() { x(-b -> { }, "
+! 1:35: reached end of file while parsing
+
+< class A { Object x = a[b -> c[]]; }
+! 1:32: '.class' expected
+
+< class A { void f() { l: b -> c; } }
+! 1:25: not a statement
+
+< class A { void f() { !b -> c[0]; } }
+! 1:22: not a statement
+
+<"class A { void f() { x((b)[b -> c], "
+! 1:37: reached end of file while parsing
+
+< class A { Object x = (b -> c::g[]); }
+! 1:33: illegal start of expression
+
+< class A { Object x = a.f(b -> c[]); }
+! 1:34: '.class' expected
+
+< class A { void f() { l: (b -> c); } }
+! 1:25: not a statement
+
+<"class A { void f() { x(-() -> { }[], "
+! 1:35: illegal start of expression
+
+< class A { Object x = !b -> { }[]::g; }
+! 1:32: illegal start of expression
+
+< class A { Object x = (b -> c[]).f(); }
+! 1:31: '.class' expected
+
+< class A { Object x = a[b -> c::g[]]; }
+! 1:34: illegal start of expression
+
+< class A { void f() { l: !b -> { }; } }
+! 1:25: not a statement
+
+< class A { void f() { !() -> { }[0]; } }
+! 1:22: not a statement
+
+< class A { void f() { (b)[b -> c.g]; } }
+! 1:25: not a statement
+
+< class A { void f() { a + () -> { }; } }
+! 1:24: not a statement
+
+< class A { void f() { l: q -> { }.g; } }
+! 1:33: not a statement
+
+< class A { void f() { (b)[() -> { }]; } }
+! 1:25: not a statement
+
+< class A { void f() { a ? b -> c : c; } }
+! 1:24: not a statement
+
+< class A { void f() { a::b[b -> { }]; } }
+! 1:26: not a statement
+
+< class A { void f() { a[() -> { }.g]; } }
+! 1:23: not a statement
+
+<"class A { void f() { x((b -> c) -> { }, "
+! 1:32: ')' or ',' expected
+
+<"class A { void f() { x(a.b[b -> c[]]++, "
+! 1:36: '.class' expected
+
+<"class A { void f() { x(a.b[b -> { }]++, "
+! 1:41: reached end of file while parsing
+
+<"class A { void f() { x(a[b -> c @A []], "
+! 1:38: '.class' expected
+
+<"class A { void f() { x(f(b -> c @A []), "
+! 1:38: '.class' expected
+
+< class A { void f() { l: !() -> { }.g; } }
+! 1:25: not a statement
+
+< class A { Object x = (() -> { }) -> { }; }
+! 1:33: ';' expected
+
+< class A { Object x = (b -> c[0]) -> { }; }
+! 1:33: ';' expected
+
+< class A { Object x = 1 .f(() -> { }[0]); }
+! 2:17: ';' expected
+
+< class A { Object x = a ? b -> { }[] : c; }
+! 1:35: illegal start of expression
+
+< class A { void f() { "s"[() -> { }.g]; } }
+! 1:25: not a statement
+
+< class A { void f() { 1 .f(b -> c[]::g); } }
+! 3:5: not a statement
+
+< class A { void f() { l: @A B::m[b -> c]; } }
+! 1:29: <identifier> expected
+
+< class A { void f() { l: a + b -> { }[0]; } }
+! 1:27: not a statement
+
+< class A { void f() { new int[() -> { }]; } }
+! 1:22: not a statement
+
+< class A { void f() { q -> { }[b -> { }]; } }
+! 1:30: not a statement
+
+< class A { Object x = new B(b -> c.g[]) { }; }
+! 1:38: '.class' expected
+
+< class A { void f() { l: "s"[b -> c[]::g]; } }
+! 1:28: not a statement
+
+< class A { void f() { try ((b -> c[])) { } } }
+! 1:36: '.class' expected
+
+< class A { void f() { try (-() -> { }) { } } }
+! 1:27: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { try (-b -> c[0]) { } } }
+! 1:27: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { for (!b -> c : c) { } } }
+! 1:27: not a statement
+
+< class A { void f() { for (-b -> c; ; ) { } } }
+! 1:27: not a statement
+
+< class A { void f() { l: -(b, c) -> { }[0]; } }
+! 1:25: not a statement
+
+< class A { void f() { l: a ? () -> { } : c; } }
+! 1:27: not a statement
+
+< class A { void f() { l: new int[b -> c.g]; } }
+! 1:25: not a statement
+
+< class A { void f() { q -> { } + () -> { }; } }
+! 1:31: not a statement
+
+< class A { void f() { try ((b)[b -> c]) { } } }
+! 1:30: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { for ((b -> c); ; ) { } } }
+! 1:27: not a statement
+
+< class A { void f() { l: a ? b -> c.g[] : c; } }
+! 1:40: '.class' expected
+
+< class A { void f() { try (!() -> { }.g) { } } }
+! 1:27: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { try (a[() -> { }]) { } } }
+! 1:28: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { -(int b, c d) -> { }.g; } }
+! 1:22: not a statement
+
+< class A { void f() { l: (b -> c.g[]) -> { }; } }
+! 1:36: '.class' expected
+
+< class A { void f() { l: q -> { } + b -> { }; } }
+! 1:34: not a statement
+
+< class A { void f() { l: q -> { }[() -> { }]; } }
+! 1:33: not a statement
+
+< class A { void f() { q -> { }[b -> c.g[]][]; } }
+! 1:41: '.class' expected
+
+< class A { void f() { try ("s".f(b -> c)) { } } }
+! 1:32: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+<"class A { A x = (record, b\t,\u00e9"
+< ,é
+<
+<")\t->{ return 1; }; }"
+> class A {
+>   A x =
+>       (record, b, é, é) -> {
+>         return 1;
+>       };
+> }
+
+~
+< import a.Zz;
+< int k; void f() { if (f(new B(( /* , */
+<"   record\t,\t\u00e9"
+< ,$,a
+<
+< )
+< ->{ f(a.<B>f((
+<      ,
+<  /* c */
+< )
+<
+< ->a + b)); }) { })) { } }
+! 12:5: not a statement
+
+< interface A { # void f() { f(new B[] {( a
+<",\t1\t)"
+< ->
+< x ? 1 : 2}); } }
+! 1:15: illegal character: '#'
+
+< import a.B;
+<"class A { void f() { yield new B((\t@X A b ,"
+<
+<"int a)->\t("
+< é ,a
+<",\tb"
+< ,
+< c ,
+<      \u0061
+<      )/**/ ->(a)) { }; } }
+! 4:17: expected token: '\'; generated a instead
+
+< enum A { ; @X(a = !_ -> (
+<" ,a)->\t( ,"
+<  ,
+<      b)->(a)) void f() { } }
+! 1:25: expected token: ','; generated <error> instead
+
+<"class A { void f() { A[] x = {!(\ta"
+<",a\t,..."
+<
+< ,
+<
+<"c\t)->(a"
+< , a,
+< /*c*/,b )
+<
+< ->x ? 1 : 2}; } }
+! 2:10: illegal start of type
+
+< interface A { # enum E { X(1), Y((yield/* a
+<  b */,yield
+<
+< )->x ? 1 : 2) { }, Z; int a; } }
+! 1:15: illegal character: '#'
+
+< final public class A { void f() { yield !(
+<
+< a/** d */
+<    ,
+<      \u0061
+<      ,
+<      é )->
+< 1; } }
+! 1:42: expected token: '\'; generated a instead
+
+<"class A { A x = (b\t)->"
+< 1.x; }
+! 2:3: ';' expected
+
+< import static a.B.c; import a.D;
+< class A { # interface I { A a = f(1, (,a
+<      // c
+< )
+<"->\tf(a, b)); } }"
+! 2:11: illegal character: '#'
+
+<"class A {# A x = !(\t_,)"
+<
+< ->
+< (a);}
+! 1:10: illegal character: '#'
+
+< class A { A x = (B) (, ) -> a; ; }
+! 1:22: illegal start of type
+
+< /** d */ static { return !() -> 1; }
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+<"A x = b ? (\t,"
+<      b ) ->x ? 1 : 2 : c;
+! 1:11: expected token: ','; generated <error> instead
+
+< interface A { A x = !(,a
+<      )->
+<
+< 1; }
+! 1:22: expected token: ','; generated <error> instead
+
+< package p; import a.B;;
+< class A { # <T> A f(int a) { a(); while (f(((
+<"record ,\tb,"
+<"     \u00e9\t)->"
+<      a + b))) { } b(); } }
+! 2:11: illegal character: '#'
+
+< // c
+< A x = a[(  , /**/,a
+<") ->\tx ? 1 : 2];"
+! 2:9: expected token: ','; generated <error> instead
+
+< class A { A x = 1, y = a[(
+< a , 1)->
+< 1]; }
+! 2:4: ')' expected
+
+< class A { A x = f(( , b
+<      )
+<
+< ->a + b); }
+! 1:19: expected token: ','; generated <error> instead
+
+< import a.B;
+<"A x = f(a.b((\tvar, \u00e9"
+< ,)-> (a)));
+! 2:17: 'var' is not allowed here
+
+<"class A { A x = new B[] {1, (\t ,a )-> a, 2}; }"
+! 1:29: expected token: ','; generated <error> instead
+
+< class A {static A x = a + (, a )
+<
+<"->\tf(a, b);}"
+! 1:27: expected token: ','; generated <error> instead
+
+< A x = b ? 1 : (
+<
+<
+<      ,b
+<      )
+< ->
+< { int x; };
+! 1:15: expected token: ','; generated <error> instead
+
+< class A { A x = (
+<
+<"c\t,"
+<       ,
+<      _)->
+< (a); }
+! 1:17: expected token: ','; generated <error> instead
+
+<"interface A { A x = f(1, (\tyield"
+<
+<", \t)->(a)); }"
+! 1:33: 'yield' is not allowed here
+
+< /// d
+<"enum A { ; A x = f(a.b((\tc,this)-> { })); }"
+! 2:35: ')' expected
+
+<"class A { A x = ( "
+<      /* a
+<  b */
+<    , c )->1; }
+! 1:17: expected token: ','; generated <error> instead
+
+< class A { A x = (@X B) (var a
+< ,var)
+<"->\tf(a, b); }"
+! 1:24: invalid lambda parameter declaration (...)
+
+<"class A { enum E { X((B) (\ta"
+<
+< ,
+< @X a)->
+<
+< (a)) } }
+! 4:1: illegal start of expression
+
+< class A { static A x = (@X B) (
+<
+< ,_)
+<      ->(a); }
+! 1:31: expected token: ','; generated <error> instead
+
+<"record A(int a) { A x = !(\tc)// c"
+<
+< ->(a); int k; }
+! 1:21: field declaration must be static (...)
+
+< record A(int a) { A x = f(1, (
+<"var,var b\t)->\t1); }"
+! 1:30: invalid lambda parameter declaration (...)
+
+< class A { enum E { X(a = (
+<
+<
+<
+< , /*c*/ ,
+<")\t->\ta) } }"
+! 5:1: illegal start of type
+
+< enum A { X; A x = new B[] {( ,a
+<")\t-> { int x; }}; }"
+! 1:28: expected token: ','; generated <error> instead
+
+< class A { int m A x = f(-1, a[0], ( ,
+< b
+<
+< ) ->(a)); }
+! 1:16: ';' expected
+
+< class A { static A x = b ? (
+<
+< a,
+<
+<",,\tc"
+<
+< ) -> a : c; }
+! 1:28: expected token: ','; generated <error> instead
+
+<"enum A { ; A x = (\t// c"
+<
+<    , \u0061 )->
+< x ? 1 : 2; }
+! 1:18: expected token: ','; generated <error> instead
+
+< enum A { X; A x = (
+<  ,
+< , /* a= */
+<
+<")->\tx ? 1 : 2.x; }"
+! 2:2: illegal start of type
+
+< class A { A x = (B) (/**/
+<", \t)-> { }; (a) @A() .g(); }"
+! 2:1: illegal start of type
+
+< class A { B\u0061 m; A x = 1, y = (
+< a)-> { int x; }; }
+! 1:11: expected token: 'B\u0061'; generated Ba instead
+
+< enum A { X; @X({a = (record
+< ,
+<"$)\t->{ }}) class M { } }"
+! 1:18: annotation is missing element value
+
+< import a.Zz;
+<"A x = f(-1, a[0], (yield,\t ,\ta\t)"
+<
+< ->
+<
+< 1);
+! 2:19: expected token: ','; generated <error> instead
+
+< enum A { ; A x = ((
+<
+< c
+< ,
+<      /*c*/
+<    \u0061) ->
+< a); }
+! 1:19: expected token: '\'; generated a instead
+
+<"class A { A() { l: f(f((\t/* , */var,"
+<      ) ->(a))); } }
+! 1:40: 'var' is not allowed here
+
+< interface A { A x = ( var,var a)->
+<      { return 1; }; }
+! 1:21: invalid lambda parameter declaration (...)
+
+<"class A { (a) @A() .g(); A x = a + (\t,\tc )"
+<      ->
+< { }; }
+! 1:11: illegal start of type
+
+<"class A { A x = (B) (\t/** d */"
+< , c
+< )
+<      ->{ int x; }; }
+! 1:21: expected token: ','; generated <error> instead
+
+<"enum A { ; A x = ($,$\t, \u00e9"
+<"     ) ->\t{ int x; }.x; int m }"
+! 2:36: ';' expected
+
+< final public class A { A x = !(
+<"b\t,\ta"
+<"     , a[] )\t->"
+< 1; }
+! 2:2: ')' expected
+
+< package p; import a.B;;
+< class A { A x = f((_) ->
+<
+< (a)); }}
+! 4:8: class, interface, enum, or record expected
+
+< class A { void f() { return (
+<
+< ,
+<      b
+< )
+< ->
+< f(a, b).x; } }
+! 1:29: expected token: ','; generated <error> instead
+
+<"class A { void f() { A x = f((\t"
+< ,
+< var
+< ,
+< ) -> x ? 1 : 2); } }
+! 2:1: illegal start of type
+
+< class A { void f() { x = (@X B) (/* a= */,  ,b
+<
+< ) ->(a); } }
+! 1:33: expected token: ','; generated <error> instead
+
+<"@X(( c ,\t/* _ */\\u0061"
+<      , $
+< ,record )
+< ->
+<      1.x) int x;
+! 5:8: ')' expected
+
+< class A { @interface I { int a() default this.f(() -> 1); } }
+> class A {
+>   @interface I {
+>     int a() default this.f(() -> 1);
+>   }
+> }
+
+<"record A(int a) { A x = (\t/**/"
+<    ,b)
+<"     ->\tx ? 1 : 2.x; }}"
+! 3:19: ';' expected
+
+< /** d */ class A { A x = f(1, (b,
+<      , _/**/)
+<
+< ->
+<      1); }
+! 1:31: expected token: ','; generated <error> instead
+
+< class A { @X((B & C) (
+<      b, , _
+< )-> { return 1; }) int x; }
+! 1:22: expected token: ','; generated <error> instead
+
+< class A { void f() { int m } A x = new B[] {1, (_) -> 1, 2}; }
+! 1:27: ';' expected
+
+< enum A { X; void f() { final @X A x = f((// c
+<  , a
+<")\t->a); } }"
+! 1:41: expected token: ','; generated <error> instead

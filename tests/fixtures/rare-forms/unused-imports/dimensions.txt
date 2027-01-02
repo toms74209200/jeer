@@ -1,0 +1,368 @@
+# Dimensions behind types and names, and array creators
+
+~
+< class A { void f() { x = (A) new  var /* c */  // c
+< []  [2] // c
+< @X(y) { { 1 }, new  A<B>
+<
+< []  { new @X int @X(a = 1, b = "x") [] @X() {, }, x } }; } }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+~
+< int @V(new  a.@Z B // c
+<  /* c */ []  ) [] x;
+! 2:14: array dimension missing
+
+< @V(new @X() var // c
+<    { , }) void f() { }
+! 2:4: '(' or '[' expected
+
+< class A { void f() { new  A<B>  // c
+< []  {"s" }.f()
+! 2:15: reached end of file while parsing
+
+~
+< class A { int p = 1 + ; void f() { x = (new  var @X [] @X @Y(2) @Z {new  int [] @X @Y(2) @Z [] @X { 1 + 2, "s", }, }); } }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+< int @V(new  A @X
+< []@X(1) { (, x }) [] x;
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+< class A { void f() { x = new <T>  var @X @Y [1] @X /* c */ {3, "s" } + 1; } }
+! 1:62: ']' expected
+
+~
+< void f() { x = new <T>  a.B /* c */  []  []  [2]  {() -> 1 }; }
+! 1:52: not a statement
+
+< <T> @V(new  A<?>  [] /* c */  [] ) void f() { }
+! 1:34: array dimension missing
+
+< class A { Object o = new  A  []
+<  { x, new  var [] // c
+<  [] /* c */  // c
+< { , } } 1; }
+! 4:8: ';' expected
+
+~
+< class A { @V({new  var /* c */ @X(a = 1, b = "x") ] @X {3 }}) int x; }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+< void f(int @V(new  a.@Z B  [1] @X) ... x) { }
+! 1:36: illegal start of expression
+
+< @V(new  A<> [1]  ) class
+! 1:10: cannot create array with '<>'
+
+~
+< class A { void f() { for (Object o : new <T>  long @X [] // c
+< @X
+< []  {new  int @X(y) [] @X() { { 1 } } 1, new B() }) { } } }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+<"class A { "
+! 1:10: reached end of file while parsing
+
+~
+< class A { Object o = (@V(new @p.D long  [] @X(1) [] @X @Y // c
+< { x, new  A<> @X [] @Y {  }, }.clone()) B) c; }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+~
+< @V(new  A@X [@X(y) { new  int@X(1) [] @X
+< { 3 }, }) class A { }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+<"class A { Object o = new <T>  int  [] "
+! 1:29: <identifier> expected
+
+< int x = f(new
+! 1:14: reached end of file while parsing
+
+< class A { Object o = new  var  ]  []  ; }
+! 1:32: '(' or '[' expected
+
+< class A { void f(int @V(new  A /* c */  /
+! 1:41: '(' or '[' expected
+
+~
+< int @V(new  var  []
+<  /* c */ {new  A<B>.C @Y [1]
+<  [] @X {1 } }) [] x;
+! 3:5: illegal start of expression
+
+< class A { Object o = () -> new @Y long  // c
+< [] @X({1, 2}) [2]  [0]; }
+! 2:16: ']' expected
+
+~
+< <T> @V(new <T>  var []  { , }) void f() { }
+! 1:13: cannot create array with type arguments
+
+<"class A { void f() { x = a ? new  long @X @Y [] @X @Y(2) @Z {{ 1 } } : b; } "
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+~
+< class A { int @V(new  int  [] @X(a = 1, b = "x") {new  B<@Z C> // c
+< @X [] // c
+< @X(a = 1, b = "x") {new B(), 1 + 2 }, () -> 1 }) [] x; }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+< int x = f(new  A<B>  ]
+<
+< );
+! 1:22: '(' or '[' expected
+
+< class A { Object o = new  long  /* c */ []
+<  []  []  {, } @Y; }
+! 2:15: illegal start of expression
+
+< class A { Object o = new  A<?
+! 1:30: reached end of file while parsing
+
+< class A { void f(int @V(new <
+! 1:30: reached end of file while parsing
+
+< class A { Object o = (void) !c; }
+=
+
+< class A { Object o = int[]@Y [].y::m; }
+! 1:33: class expected
+
+< class A<T // e
+< extends B<
+<     T>> implements // e
+< D<T> { }
+=
+
+< class A { enum E { K((void & D[ ].z[] & int@Z(1) []@X [ ][ ].xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) c) } }
+=
+
+< class A { void f(int[].xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb p, void... q) { } }
+=
+
+< class A { Object o = @Z C.class; }
+! 1:32: no annotations are allowed in the type of a class literal
+
+<"class A { void f() { switch (a) "
+<     { case (
+<     boolean[ ].xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb &  C<// e
+< T> & @Z Foo.baaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@X []
+< ) c: g(); } } }
+=
+
+< class A { Object o = c instanceof void; }
+=
+
+< class A { Object o = new  /* d */ int[1][][]; }
+=
+
+<"class A { Object o = (C @X(1) [ ].x) this; "
+<     }
+=
+
+< class A { <T extends  /* d */ B<@X C.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[ ][][].x>> void f()  /* d */ throws T { } }
+=
+
+< class A { Object o = 1 // e
+< + (@Y a.baaaaaaaaaaaaaaaaaaaaaaaaaaaaaa [ /* d */ ][].xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) c + // e
+< 2; }
+=
+
+< class A<T extends B<T>>  /* d */ implements D</* c */T> { }
+=
+
+< class A { Object o = @X(a = 1,/* c */ b = {2, 3}) a.F.@X E [].x::m; }
+! 1:55: <identifier> expected
+
+<"class A { <T  /* d */ extends B<T>> void f() throws T "
+<     {  /* d */ } }
+=
+
+< class A { Object o = (@X(new // e
+<"B() { int "
+<"d; "
+<     }) @X(1) void) "s"; }
+=
+
+< class A { void f()
+<      { // e
+< for (int  i =  /* d */ (@X C.E.E[  ]) c; ; ) { } } }
+=
+
+< record  /* d */ A(int@Z(new B() { int d; })
+<   [][][/* c */ ].z.@Z x.@X(1) // e
+< x // e
+< p) { }
+=
+
+< class A { Object o = f(1, (Caaaaaaaaaaaaaaaaaaaaaaaaaaaaaa<? super boolean[].x, @Y ?>) c, 2); }
+=
+
+< class A { void f( /* d */ ) { ((aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@Y(a = 1, b = {2, 3}) [ ][ ][].y<?, int>.x) c).f(); } }
+=
+
+< class A { Object o = (@Y("s") int[].@Ybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.x.x@Zaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(1) []@
+< X @X @Y(1) [  ] /* c */&/* c */ @Y D [].z.xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.x<?, @X Foo.b[][]@X []>) !c; }
+=
+
+<"class A { <T extends "
+<     B<a[][]@X [ ].zbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb>> void f()// e
+<  throws T { } }
+=
+
+< class A { @B(v = (@Z(// e
+<"new B() { int d; }) a.E@ /* d */ Z(a = 1, b = "
+<     {2,  3})  [ ]@
+< X(
+<"\"s\") [][].@X x) "
+<     c)
+<      int o; }
+=
+
+< class A { void f(
+<     ) { Runnable q = () ->  { h(C@Ybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb(a = 1, b = {2, 3}) [ ].class); }; } }
+! 2:124: no annotations are allowed in the type of a class literal
+
+< class A { void f() { return  /* d */ A.<@X( /* d */ 1) Foobbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb [][][ ].y.y.y>/* c */f(1); // e
+< } }
+=
+
+< class A { Object o = f(1, (@Zaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa boolean & @Xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa("s") @X Fooaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) c, 2); }
+=
+
+< class A { void f() {  /* d */ for // e
+< (int i = (long .y.xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@Z @Xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(1) @X("s") [ ]) c; ; ) { } } }
+=
+
+<"class "
+<"A "
+<     { Object // e
+< o = (@Z(1) D.baaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@Y [ ].@Z z) @Z Cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[]::new; }
+! 4:52: class expected
+
+< class  A { void f() { x = new B<// e
+< ? extends Cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[]@Y @Yaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa [ ].x>(); } }
+=
+
+<"class A { <T extends B<C@Y [].xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.x<T>.x, @Y(new B() "
+<     { int d; }) @Y("s") C.Eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.E<T>.G>> void f() throws /* c */T { } }
+=
+
+~
+< interface A extends boolean.E<? extends a.b.C<@Y(1) ?, ?>.D> { }
+=
+
+~
+< enum A implements int.f, var { B }
+! 1:26: 'var' is not allowed here
+
+~
+< class A { boolean.E<void>
+< x[][] = { 1 }; }
+=
+
+~
+< class A { public static @N a.b.C // e
+< [ ].f<C<?, ? extends @X @N boolean[][ ]>, // e
+< ?> record = z.f(); }
+=
+
+< record A() implements var { }
+! 1:23: 'var' is not allowed here
+
+< class A extends void[].E<?> { }
+! 1:21: '{' expected
+
+< class A { B record, record = { 1 }; }
+=
+
+< class A { Object o = (var & boolean[]) z; }
+! 1:23: 'var' is not allowed here
+
+< void var = z.f();
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< class A implements @Y(1) boolean.E<?>[], void { }
+=
+
+~
+< boolean.E[] var = z.f(), record = z.f(), y = z.f();
+=
+
+< record A(var record) { }
+! 1:10: 'var' is not allowed here
+
+~
+< class A { void f() { for (final int.f<boolean>[] // e
+< [] y [], /* c */ x[] = 1; ; ) { } } }
+=
+
+< enum A implements int { B }
+=
+
+< enum A implements void { B }
+=
+
+< class A { void // e
+< record; }
+! 2:7: '(' expected
+
+< class A<T extends C & var> { }
+! 1:23: 'var' is not allowed here
+
+< public static void record[] = { 1 };
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+~
+< boolean // e
+< [ ].E // e
+< x = 1, // e
+< record[ ][] = z.f(), // e
+< var[ ] = z.f();
+=
+
+~
+< class A { void f() { try { } catch (final a.b.C<@Y(1) int,
+< ? extends @Y(1) // e
+< @Y(1) B>.D[ ] | int.E | void.@Y(1) @java.lang.Z // e
+< E record[ ][]) { } } }
+! 3:29: <identifier> expected
+
+< class A implements @X @N
+< C<var>.D[][ ], int { }
+! 2:3: 'var' is not allowed here
+
+< class A { boolean o = z instanceof final int; }
+! 1:42: modifier final not allowed here
+
+< class A { void f(void ...  record, int z) { } }
+! 1:28: varargs parameter must be the last parameter
+
+< class A { void f() { for (final B[ ] record : z) { } } }
+=
+
+~
+< class A { final <T> boolean.E /* c */ f(int record) { } }
+=
+
+~
+< class A<T extends @java.lang.Z // e
+< boolean.E & boolean> { }
+=
+
+< void x = 1;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< class A { void f() { try { } catch (void | java.util.List<?, /* c */ ?>.D[][] | boolean.f<@X /* c */ @N boolean[]> var) { } } }
+=
+
+< final var
+< f() { }
+! 1:7: 'var' is not allowed here
+
+< final var var = 1;
+! 1:7: 'var' is not allowed here
