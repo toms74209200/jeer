@@ -7,6 +7,8 @@ usage (python3 -I scripts/rare-forms.py ...):
   add <jeer> <profile>/<topic> <file> [<n>]     adds the n (50) sources of a file that bring most forms the set lacks, with
                                                 the oracle's answers; the file has one a line, or separated by NUL
   add <jeer> <profile>/<topic> <file> --all     adds every source of the file
+  remarked <tree> <tree>                        names the files that mark a source the first tree holds without a mark
+  beyond-unmarking <tree> <tree>                names the files that differ in more than deleted marks
 
 A file starts with a "#" line; a blank line ends each entry. The marks at the start of a line:
   <  a line of the source
@@ -117,9 +119,8 @@ def read_entry(block, name):
     return Entry(source, answer, "~" in lines)
 
 
-def read_file(path):
-    with open(path, encoding="utf-8", newline="") as file:
-        blocks = [block for block in file.read().strip("\n").split("\n\n") if block]
+def read_text(text, path):
+    blocks = [block for block in text.strip("\n").split("\n\n") if block]
     head = blocks[0] if blocks and blocks[0].startswith("#") else ""
     return head, [read_entry(block, path) for block in blocks[1 if head else 0 :]]
 
@@ -137,7 +138,8 @@ def set_directory(profile):
 def read_set(profile):
     directory = set_directory(profile)
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
-    return {os.path.join(directory, name): read_file(os.path.join(directory, name)) for name in names}
+    paths = [os.path.join(directory, name) for name in names]
+    return {path: read_text(read_source(path), path) for path in paths}
 
 
 def write_sources(directory, sources):
@@ -383,6 +385,51 @@ def oracle():
     return failures == 0
 
 
+def git(*arguments):
+    return subprocess.run(["git", *arguments], check=True, capture_output=True).stdout.decode()
+
+
+def set_at(tree):
+    """The files of the set in a tree of the repository git finds here, by the profile and the path."""
+    names = git("ls-tree", "-r", "-z", "--name-only", "--full-tree", tree, "tests/fixtures").split("\0")
+    found = [re.fullmatch(r"tests/fixtures/([^/]+)/rare-forms/.+\.txt", name) for name in names]
+    return {(name[1], name[0]): git("cat-file", "blob", "%s:%s" % (tree, name[0])) for name in found if name}
+
+
+def entries_at(files):
+    """The entry of each source, by the profile and the source, with its path."""
+    return {(profile, entry.source): (path, entry) for (profile, path), text in files.items() for entry in read_text(text, path)[1]}
+
+
+def remarked(before, after):
+    """Names the files that put a mark on a source the set held without one."""
+    old, new = entries_at(set_at(before)), entries_at(set_at(after))
+    paths = {path for key, (path, entry) in new.items() if entry.known and key in old and not old[key][1].known}
+    for path in sorted(paths):
+        print("- %s: a source that is in the set without a mark never gets one; only a new source comes with one" % path)
+
+
+def beyond_unmarking(before, after):
+    """Names the files that differ in more than deleted marks."""
+    old, new = set_at(before), set_at(after)
+    for key in sorted(old.keys() | new.keys()):
+        kept, lines = ((files.get(key) or "").split("\n") for files in (old, new))
+        if not only_unmarked(kept, lines):
+            print("- %s: a commit that changes the set changes no production code (src/); only deleting marks goes with an implementation" % key[1])
+
+
+def only_unmarked(old, new):
+    """Whether the new lines are the old ones without some of the marks."""
+    rest = iter(new + [None])
+    wanted = next(rest)
+    for line in old:
+        if line == wanted:
+            wanted = next(rest)
+        elif line != "~":
+            return False
+    return wanted is None
+
+
 def most_new(candidates, seen, most):
     """The candidates, pairs of a source and its forms, that bring most new forms for their length, one after the other."""
     seen, chosen = set(seen), []
@@ -464,6 +511,10 @@ def main(arguments):
         case ["unmark", jeer]:
             unmark(os.path.abspath(jeer))
             return check(os.path.abspath(jeer))
+        case ["remarked", before, after]:
+            remarked(before, after)
+        case ["beyond-unmarking", before, after]:
+            beyond_unmarking(before, after)
         case ["oracle"]:
             return oracle()
         case ["add", jeer, topic, file, "--all"]:

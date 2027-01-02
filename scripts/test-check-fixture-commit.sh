@@ -11,7 +11,9 @@ trap 'rm -rf "$work"' EXIT
 cd "$work" || exit 2
 git init -q -b master repo || exit 2
 cd repo || exit 2
-mkdir -p src tests/fixtures/gjf/old tests/fixtures/gjf/marked || exit 2
+set=tests/fixtures/gjf/rare-forms/names.txt
+mkdir -p src tests/fixtures/gjf/old tests/fixtures/gjf/marked "${set%/*}" || exit 2
+printf '# names\n\n~\n< a\n! 1:1: x\n\n< b\n! 1:1: y\n' >$set
 echo 'fn main() {}' >src/main.rs
 echo 'class Old {}' >tests/fixtures/gjf/old/input.java
 echo 'class Marked {}' >tests/fixtures/gjf/marked/input.java
@@ -71,6 +73,22 @@ names tests/fixtures/gjf/renamed/input.java "$mixed"
 touch tests/fixtures/gjf/old/skip
 judge 1 marker-on-existing-fixture
 names tests/fixtures/gjf/old/skip "$remarked"
+
+sed -i '/^~$/d' $set
+echo 'fn main() { run() }' >src/main.rs
+judge 0 implementation-deletes-mark
+
+printf '\n~\n< c\n! 1:1: z\n' >>$set
+judge 0 new-source-with-mark
+
+printf '\n< c\n! 1:1: z\n' >>$set
+echo 'fn main() { run() }' >src/main.rs
+judge 1 source-with-src
+names $set 'a commit that changes the set changes no production code (src/); only deleting marks goes with an implementation'
+
+sed -i 's/^< b$/~\n< b/' $set
+judge 1 mark-on-existing-source
+names $set 'a source that is in the set without a mark never gets one; only a new source comes with one'
 
 case=usage
 expect 2
