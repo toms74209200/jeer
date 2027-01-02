@@ -1,6 +1,6 @@
 # Read a type selected after a primitive type or dimensions before a local variable
 
-Bounded context: `parser`. Prerequisite: 217z22b. What 217z22c says under "Shared with" holds here too.
+Bounded context: `parser`. Prerequisite: none. What 217z22c says under "Shared with" holds here too.
 
 javac's rule (`JavacParser` of JDK 25): `parseType` reads every type with `term3` in the mode `TYPE`. After a primitive type or a name with dimensions, `bracketsSuffix` returns to it, and `term3Rest` takes dots with names, type arguments and dimensions. It is `TypeRestGrammar` in `src/parser/instanceof.rs`. A type with type arguments ends with its dimensions, so `class A { a<b>[].c x; }` stays rejected (1:17: <identifier> expected).
 
