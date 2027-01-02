@@ -133,35 +133,18 @@ mod tests {
         let real = || Ok(PathBuf::from("/w/A.java"));
         let working = || Ok(PathBuf::from("/w"));
         let denied = || Err(Error::other("denied"));
-        let cases: [(_, _, &[u8], _); 4] = [
-            (
-                denied(),
-                working(),
-                b"a\n",
-                "cannot resolve ./A.java: denied",
-            ),
-            (
-                denied(),
-                denied(),
-                b"a\n",
-                "cannot resolve ./A.java: denied",
-            ),
+        let cases = [
+            (denied(), working(), "cannot resolve ./A.java: denied"),
+            (denied(), denied(), "cannot resolve ./A.java: denied"),
             (
                 real(),
                 denied(),
-                b"a\n",
                 "cannot find the working directory: denied",
             ),
-            (
-                real(),
-                working(),
-                b"\xff",
-                "cannot show the changes of ./A.java as a diff: invalid utf-8 sequence of 1 bytes from index 0",
-            ),
         ];
-        for (real, working, source, reason) in cases {
+        for (real, working, reason) in cases {
             let change = Change {
-                source: source.to_vec(),
+                source: b"a\n".to_vec(),
                 formatted: "b\n".to_owned(),
             };
 

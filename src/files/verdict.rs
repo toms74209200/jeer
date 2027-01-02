@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::name::Name;
+use super::source;
 use crate::cli::Outcome;
 use crate::pipeline::Located;
 
@@ -77,11 +78,18 @@ pub fn judge<F>(format: &F, read: Result<Vec<u8>, String>) -> Judged
 where
     F: Fn(&str) -> Result<String, Located>,
 {
-    match read.map(|bytes| (format(&String::from_utf8_lossy(&bytes)), bytes)) {
+    let formatted = read.map(|bytes| {
+        source::decoded(bytes)
+            .and_then(|source| format(&source).map(|formatted| (source, formatted)))
+    });
+    match formatted {
         Err(error) => Judged::Unread(error),
-        Ok((Ok(formatted), bytes)) if formatted.as_bytes() == bytes => Judged::Unchanged,
-        Ok((Ok(formatted), source)) => Judged::Changed(Change { source, formatted }),
-        Ok((Err(rejection), _)) => Judged::Rejected(rejection),
+        Ok(Ok((source, formatted))) if formatted == source => Judged::Unchanged,
+        Ok(Ok((source, formatted))) => Judged::Changed(Change {
+            source: source.into_bytes(),
+            formatted,
+        }),
+        Ok(Err(rejection)) => Judged::Rejected(rejection),
     }
 }
 
@@ -140,17 +148,16 @@ mod tests {
     }
 
     #[test]
-    fn when_judge_with_invalid_utf8_then_returns_it_changed_as_java_decodes_it() {
+    fn when_judge_with_invalid_utf8_then_returns_rejected_with_path_line_and_column() {
         let format = Profile::Whitespace.pipeline();
 
-        let verdict = judge(&format, Ok(b"a\xff\n".to_vec())).named(Path::new("A.java"));
+        let verdict = judge(&format, Ok(b"a\n\xff\n".to_vec())).named(Path::new("d/A.java"));
 
         assert_eq!(
             verdict,
-            Verdict::Changed(Change {
-                source: b"a\xff\n".to_vec(),
-                formatted: "a\u{fffd}\n".to_owned(),
-            })
+            Verdict::Rejected(
+                "jeer: d/A.java:2:1: Encoding error! Spotless uses UTF-8 by default.\n".to_owned()
+            )
         );
     }
 

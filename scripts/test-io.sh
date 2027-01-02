@@ -298,12 +298,26 @@ check_case "unreadable stdin as a diff" 3 '' 'jeer: cannot read stdin: Is a dire
 mkdir "$out/latin" || exit 2
 printf 'class A{String s="\377";}\n' >"$out/latin/A.java"
 printf 'class A{int x;}\n' >"$out/latin/B.java"
-(cd "$out/latin" && "$bin" --diff --profile gjf .) >"$out/stdout" 2>"$out/stderr"
-status=$?
-if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$(printf -- '--- a/B.java\n+++ b/B.java\n%s' "$changed_diff")" ] || [ "$(cat "$out/stderr")" != 'jeer: cannot show the changes of ./A.java as a diff: invalid utf-8 sequence of 1 bytes from index 18' ]; then
-	echo "FAIL diff of a file that is not UTF-8: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 200 "$out/stderr")"
-	failures=$((failures + 1))
-fi
+latin_error='jeer: ./A.java:1:19: Encoding error! Spotless uses UTF-8 by default.'
+latin_diff=$(printf -- '--- a/B.java\n+++ b/B.java\n%s' "$changed_diff")
+latin_json='{"path":"./A.java","status":"rejected","line":1,"column":19,"message":"Encoding error! Spotless uses UTF-8 by default."}'
+cp -a "$out/latin" "$out/latin-before" || exit 2
+latin_case() {
+	name=$1 listed=$2 reported=$3
+	shift 3
+	(cd "$out/latin" && "$bin" "$@" --profile gjf .) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 2 ] || [ "$(cat "$out/stdout")" != "$listed" ] || [ "$(cat "$out/stderr")" != "$reported" ] || ! cmp -s "$out/latin-before/A.java" "$out/latin/A.java" || [ "$(cat "$out/latin/B.java")" != "$left" ]; then
+		echo "FAIL $name of a file that is not UTF-8: exit $status, stdout $(head -c 300 "$out/stdout"), stderr $(head -c 200 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+}
+left='class A{int x;}'
+latin_case check ./B.java "$latin_error" --check
+latin_case "check as JSON" "$(printf '{"inputs":[\n%s,\n%s\n]}' "$latin_json" "{\"path\":\"./B.java\",$changed_json}")" '' --check --format=json
+latin_case diff "$latin_diff" "$latin_error" --diff
+left=$formatted
+latin_case formatting '' "$latin_error"
 
 diff_case() {
 	name=$1 source=$2
@@ -559,10 +573,12 @@ if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jee
 	failures=$((failures + 1))
 fi
 
-mkdir "$out/busy" && cp "$bin" "$out/busy/jeer" || exit 2
-"$out/busy/jeer" --profile whitespace "$out/busy/jeer" >"$out/stdout" 2>"$out/stderr"
+mkdir "$out/busy" || exit 2
+busy=$(cd "$out/busy" && pwd -P)
+printf 'class A{int x;}\n' >"$busy/A.java"
+strace -f -qq -o /dev/null -P "$busy/A.java" -e 'inject=/^open:error=ETXTBSY:when=2' "$bin" --profile gjf "$busy/A.java" >"$out/stdout" 2>"$out/stderr"
 status=$?
-if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $out/busy/jeer: Text file busy (os error 26)" ] || ! cmp -s "$bin" "$out/busy/jeer" || [ "$(ls -A "$out/busy")" != jeer ]; then
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $busy/A.java: Text file busy (os error 26)" ] || [ "$(cat "$busy/A.java")" != 'class A{int x;}' ] || [ "$(ls -A "$busy")" != A.java ]; then
 	echo "FAIL file that cannot be opened for writing: exit $status, stderr $(head -c 200 "$out/stderr")"
 	failures=$((failures + 1))
 fi
