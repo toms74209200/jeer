@@ -6,12 +6,13 @@ use super::ends::{named_end, type_end};
 use super::types::{annotated_start, base_start};
 use super::{CLOSE, Direction, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
-use crate::parser::declarations::DimensionsOrQualifier;
+use crate::parser::declarations::{DimensionsOrQualifier, Returns};
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::{Referenced, TestedType, TypeRest};
 use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::types::{
-    Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeArguments, TypeName, TypeOrVoid,
+    ArgumentType, Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeArguments, TypeName,
+    TypeOrVoid,
 };
 
 const UNNAMED: &str = "<error>";
@@ -58,8 +59,20 @@ impl<'a> From<&'a TypeOrVoid> for DeclaredType<'a> {
                 annotations,
                 keyword,
             },
-            TypeOrVoid::Type(ty) => DeclaredType::Selected(DeclaredHead::Type(ty)),
+            TypeOrVoid::Type(ty) => ty.into(),
         }
+    }
+}
+
+impl<'a> From<&'a Type> for DeclaredType<'a> {
+    fn from(ty: &'a Type) -> Self {
+        DeclaredType::Selected(DeclaredHead::Type(ty))
+    }
+}
+
+impl<'a> From<&'a ArgumentType> for DeclaredType<'a> {
+    fn from(ArgumentType { ty, rest }: &'a ArgumentType) -> Self {
+        DeclaredType::selected(ty, rest)
     }
 }
 
@@ -95,6 +108,92 @@ impl<'a> DeclaredType<'a> {
             } => annotated_start(annotations, keyword),
             DeclaredType::Selected(head) | DeclaredType::Referenced { head, .. } => head.start(),
         }
+    }
+
+    pub(super) fn returned(returns: &'a Returns) -> Option<Self> {
+        match returns {
+            Returns::Constructor => None,
+            Returns::Void {
+                annotations,
+                keyword,
+            } => Some(DeclaredType::Void {
+                annotations,
+                keyword,
+            }),
+            Returns::Value(ty) => Some(ty.into()),
+        }
+    }
+
+    pub(super) fn annotations(self) -> &'a [Annotation] {
+        match self {
+            DeclaredType::Void { annotations, .. } => annotations,
+            DeclaredType::Selected(DeclaredHead::Type(ty) | DeclaredHead::Tested { ty, .. })
+            | DeclaredType::Referenced {
+                head: DeclaredHead::Type(ty) | DeclaredHead::Tested { ty, .. },
+                ..
+            } => &ty.base.annotations,
+        }
+    }
+
+    pub(super) fn var(self) -> Option<&'a Lexeme> {
+        match self {
+            DeclaredType::Selected(
+                DeclaredHead::Type(Type {
+                    base:
+                        Base {
+                            kind:
+                                BaseKind::Class(ClassType {
+                                    name:
+                                        TypeName {
+                                            lexeme,
+                                            kind: NameKind::Var,
+                                        },
+                                    ..
+                                }),
+                            ..
+                        },
+                    ..
+                })
+                | DeclaredHead::Tested {
+                    ty:
+                        Type {
+                            base:
+                                Base {
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    lexeme,
+                                                    kind: NameKind::Var,
+                                                },
+                                            ..
+                                        }),
+                                    ..
+                                },
+                            ..
+                        },
+                    ..
+                },
+            ) => Some(lexeme),
+            DeclaredType::Void { .. }
+            | DeclaredType::Selected(_)
+            | DeclaredType::Referenced { .. } => None,
+        }
+    }
+
+    pub(super) fn dimensions(self) -> impl Iterator<Item = &'a Dimension> {
+        let (dimensions, bracketed) = match self {
+            DeclaredType::Void { .. } | DeclaredType::Referenced { .. } => (&[][..], None),
+            DeclaredType::Selected(DeclaredHead::Type(ty)) => (ty.dimensions.as_slice(), None),
+            DeclaredType::Selected(DeclaredHead::Tested { rest, .. }) => {
+                (&[][..], rest.bracketed.as_ref())
+            }
+        };
+        dimensions.iter().chain(
+            bracketed.into_iter().flat_map(|bracketed| {
+                std::iter::once(&bracketed.first).chain(&bracketed.dimensions)
+            }),
+        )
     }
 }
 
@@ -378,118 +477,24 @@ impl<'a> Visitor<'a> {
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
-            match (typed, var) {
-                (None, _) => {}
-                (
-                    Some((
-                        DeclaredType::Selected(
-                            DeclaredHead::Type(Type {
-                                base:
-                                    Base {
-                                        kind:
-                                            BaseKind::Class(ClassType {
-                                                name:
-                                                    TypeName {
-                                                        lexeme,
-                                                        kind: NameKind::Var,
-                                                    },
-                                                ..
-                                            }),
-                                        ..
-                                    },
-                                ..
-                            })
-                            | DeclaredHead::Tested {
-                                ty:
-                                    Type {
-                                        base:
-                                            Base {
-                                                kind:
-                                                    BaseKind::Class(ClassType {
-                                                        name:
-                                                            TypeName {
-                                                                lexeme,
-                                                                kind: NameKind::Var,
-                                                            },
-                                                        ..
-                                                    }),
-                                                ..
-                                            },
-                                        ..
-                                    },
-                                ..
-                            },
-                        ),
-                        _,
-                    )),
-                    Var::Written,
-                ) => self.token(&lexeme.token, ZERO, None)?,
-                (Some((_, Written::Union)), _) => {
+            match (typed, typed.and_then(|(ty, _)| ty.var()), var) {
+                (None, _, _) => {}
+                (Some(_), Some(lexeme), Var::Written) => self.token(&lexeme.token, ZERO, None)?,
+                (Some((_, Written::Union)), _, _) => {
                     return Err(rejected(
                         self.builder.input_position,
                         "java.lang.IllegalStateException: expected manual descent into union types (...)"
                             .to_owned(),
                     ));
                 }
-                (
-                    Some((
-                        DeclaredType::Selected(DeclaredHead::Type(Type {
-                            base:
-                                Base {
-                                    kind:
-                                        BaseKind::Class(ClassType {
-                                            name:
-                                                TypeName {
-                                                    kind: NameKind::Var,
-                                                    ..
-                                                },
-                                            arguments: None,
-                                            members,
-                                        }),
-                                    ..
-                                },
-                            dimensions,
-                        })),
-                        Written::Split(varargs),
-                    )),
-                    Var::Unwritten,
-                ) if varargs.is_none()
-                    && members.is_empty()
-                    && dimensions.is_empty()
-                    && declared.dimensions.is_empty() => {}
-                (Some((ty, Written::Whole) | (ty @ DeclaredType::Referenced { .. }, _)), _) => {
-                    self.typed_type_or_void(ty)?;
-                }
-                (
-                    Some((
-                        DeclaredType::Selected(DeclaredHead::Type(typed)),
-                        Written::Split(varargs),
-                    )),
-                    _,
-                ) => {
-                    self.typed_base(&typed.base)?;
-                    self.split_dimensions(&typed.dimensions, varargs)?;
-                }
-                (
-                    Some((
-                        DeclaredType::Selected(DeclaredHead::Tested {
-                            ty: tested,
-                            arguments,
-                            rest,
-                        }),
-                        Written::Split(varargs),
-                    )),
-                    _,
-                ) => {
-                    self.typed_selected_type(Vec::new(), tested, arguments, &rest.selected)?;
-                    let dimensions = rest.bracketed.iter().flat_map(|bracketed| {
-                        std::iter::once(&bracketed.first).chain(&bracketed.dimensions)
-                    });
-                    self.split_dimensions(dimensions, varargs)?;
-                }
-                (Some((void @ DeclaredType::Void { .. }, Written::Split(varargs))), _) => {
-                    self.typed_type_or_void(void)?;
-                    self.split_dimensions(&[], varargs)?;
+                (Some((ty, Written::Split(None))), _, Var::Unwritten)
+                    if matches!(DeclaredTree::variable(ty), DeclaredTree::Dropped(_))
+                        && ty.dimensions().next().is_none()
+                        && declared.dimensions.is_empty() => {}
+                (Some((ty, Written::Whole)), _, _) => self.typed_type_or_void(ty)?,
+                (Some((ty, Written::Split(varargs))), _, _) => {
+                    self.typed_element(ty)?;
+                    self.split_dimensions(ty.dimensions(), varargs)?;
                 }
             }
             self.builder.add(CLOSE)?;
@@ -535,10 +540,15 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::DeclaredTree;
+    use super::{DeclaredHead, DeclaredTree, DeclaredType};
     use crate::parser::blocks::{BlockStatement, Statement};
     use crate::parser::compilation_unit::Item;
-    use crate::parser::declarations::{Body, Member};
+    use crate::parser::declarations::{Body, Initializer, Member};
+    use crate::parser::instanceof::Target;
+    use crate::parser::operators::Operation;
+    use crate::parser::patterns::Pattern;
+    use crate::parser::type_declarations::Form;
+    use crate::parser::types::{Argument, BaseKind};
 
     #[test]
     fn when_variable_with_each_type_then_returns_the_type_var_alone_dropped() {
@@ -576,6 +586,172 @@ mod tests {
             };
 
             assert_eq!(tree, expected, "{source}");
+        }
+    }
+    #[test]
+    fn when_returned_with_each_member_then_returns_the_type_before_its_name() {
+        let cases = [
+            ("class A { A() {} }", None),
+            ("class A { void m() {} }", Some("void")),
+            ("class A { <T> @B void m() {} }", Some("@")),
+            ("class A { int[] m() {} }", Some("int")),
+            ("class A { <T> @B C.D m() {} }", Some("@")),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Form::Class { body, .. } = &declaration.form else {
+                panic!("{source}");
+            };
+            let [Member::Method(method)] = body.members.as_slice() else {
+                panic!("{source}");
+            };
+
+            let returned = DeclaredType::returned(&method.returns);
+
+            let start = returned.map(DeclaredType::start);
+            assert_eq!(
+                start.map(|start| &source[start.start..start.end]),
+                expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_annotations_with_each_type_argument_then_returns_those_before_its_first_name() {
+        let cases: [(&str, &[&str]); 8] = [
+            ("B", &[]),
+            ("@C B", &["C"]),
+            ("@C @D B @E []", &["C", "D"]),
+            ("a.@C B", &[]),
+            ("void", &[]),
+            ("@C void", &["C"]),
+            ("@C int.@D B", &["C"]),
+            ("@C B @D [].@E F", &["C"]),
+        ];
+        for (ty, expected) in cases {
+            let source = format!("A<{ty}> x;");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let DeclaredType::Selected(DeclaredHead::Type(declared)) =
+                DeclaredType::from(&field.ty)
+            else {
+                panic!("{source}");
+            };
+            let BaseKind::Class(class) = &declared.base.kind else {
+                panic!("{source}");
+            };
+            let Some(Argument::Type(argument)) = class
+                .arguments
+                .as_ref()
+                .map(|arguments| arguments.first.as_ref())
+            else {
+                panic!("{source}");
+            };
+
+            let annotations = DeclaredType::from(argument).annotations();
+
+            let names: Vec<&str> = annotations
+                .iter()
+                .map(|annotation| &annotation.name.first.token)
+                .map(|name| &source[name.start..name.end])
+                .collect();
+            assert_eq!(names, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_var_with_each_component_type_then_returns_its_first_name_if_it_is_var() {
+        let cases = [
+            ("var", Some("var")),
+            ("var @A []", Some("var")),
+            ("var<B>", Some("var")),
+            ("var.B", Some("var")),
+            ("var[].B", Some("var")),
+            ("a.var", None),
+            ("a[].var", None),
+            ("Var", None),
+            ("int", None),
+            ("int.var", None),
+            ("void", None),
+        ];
+        for (ty, expected) in cases {
+            let source = format!("Object o = p instanceof R({ty} x);");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{source}");
+            };
+            let Operation::TypeTest(_, _, Target::Record(_, components)) =
+                &assigned.target.condition
+            else {
+                panic!("{source}");
+            };
+            let Some((Pattern::Binding { ty, rest, .. }, _)) = &components.listed else {
+                panic!("{source}");
+            };
+
+            let var = DeclaredType::selected(ty, rest).var();
+
+            assert_eq!(
+                var.map(|name| &source[name.token.start..name.token.end]),
+                expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_dimensions_with_each_tested_type_then_returns_the_annotations_of_those_at_its_end() {
+        let cases: [(&str, &[usize]); 10] = [
+            ("B", &[]),
+            ("B[]", &[0]),
+            ("int @C [] @D @E []", &[1, 2]),
+            ("void", &[]),
+            ("int.B", &[]),
+            ("int.B @C []", &[1]),
+            ("B @C [].D[] @E @F [] @G []", &[0, 2, 1]),
+            ("B @C []<D>", &[]),
+            ("B<C>[]::m", &[]),
+            ("B<C>[]::m[0]", &[]),
+        ];
+        for (ty, expected) in cases {
+            let source = format!("Object o = p instanceof {ty};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{source}");
+            };
+            let Operation::TypeTest(_, _, Target::Type(tested)) = &assigned.target.condition else {
+                panic!("{source}");
+            };
+
+            let dimensions = DeclaredType::tested(&tested.ty).dimensions();
+
+            let annotations: Vec<usize> = dimensions
+                .map(|dimension| dimension.annotations.len())
+                .collect();
+            assert_eq!(annotations, expected, "{source}");
         }
     }
 }

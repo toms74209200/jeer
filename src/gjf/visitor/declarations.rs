@@ -4,14 +4,11 @@ use super::super::escapes;
 use super::super::input::{CommentKind, Token as InputToken};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
-use super::declared::{
-    Declared, DeclaredHead, DeclaredName, DeclaredTree, DeclaredType, Typing, Var, Varargs,
-};
+use super::declared::{Declared, DeclaredName, DeclaredTree, DeclaredType, Typing, Var, Varargs};
 use super::ends::annotation_end;
 use super::expressions::{Parent, operation_start};
-use super::primaries::Class;
 use super::statements::Collapse;
-use super::types::{ANNOTATION, annotated_start, base_start};
+use super::types::{ANNOTATION, annotated_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
     OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Thrown,
@@ -38,21 +35,13 @@ use crate::parser::type_declarations::{
     ClassBody, Clause, Component, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration,
     TypeParameters,
 };
-use crate::parser::types::{
-    Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
-};
+use crate::parser::types::Dimension;
 use crate::parser::units::{Directive, Import, ImportTail, QualifiedName};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Declaration {
     Local,
     Parameter,
-}
-
-#[derive(Clone, Copy)]
-enum ReturnType<'a> {
-    Void(&'a Lexeme),
-    Value(&'a Type),
 }
 
 pub(super) fn field_annotation_direction(modifiers: &[Modifier]) -> Direction {
@@ -239,14 +228,8 @@ pub(in crate::gjf) fn module_start(module: &Module) -> &Token {
 }
 
 fn method_start<'t>(modifiers: &'t [Modifier], method: &'t Method) -> &'t Token {
-    let returned = match &method.returns {
-        Returns::Constructor => &method.name.token,
-        Returns::Void {
-            annotations,
-            keyword,
-        } => annotated_start(annotations, keyword),
-        Returns::Value(ty) => base_start(&ty.base),
-    };
+    let returned =
+        DeclaredType::returned(&method.returns).map_or(&method.name.token, DeclaredType::start);
     headed_start(modifiers, method.parameters.as_ref(), returned)
 }
 
@@ -262,16 +245,14 @@ pub(in crate::gjf) fn member_start(member: &Member) -> &Token {
             ..
         } => headed_start(&modifiers.modifiers, parameters.as_deref(), &name.token),
         Member::Method(method) => method_start(&method.modifiers.modifiers, method),
-        Member::Field(field) => {
-            headed_start(&field.modifiers.modifiers, None, base_start(&field.ty.base))
-        }
+        Member::Field(field) => declared_start(&field.modifiers.modifiers, (&field.ty).into()),
     }
 }
 
 pub(in crate::gjf) fn unmodified_start(member: &Member) -> &Token {
     match member {
         Member::Method(method) => method_start(&[], method),
-        Member::Field(field) => base_start(&field.ty.base),
+        Member::Field(field) => DeclaredType::from(&field.ty).start(),
         Member::Empty(_)
         | Member::Type(_)
         | Member::Initializer { .. }
@@ -922,12 +903,15 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_enum(
+    fn typed_enum<T>(
         &mut self,
         typed: &'a TypeDeclaration,
-        implements: &'a Option<Clause<TypeOrVoid>>,
+        implements: &'a Option<Clause<T>>,
         body: &'a EnumBody,
-    ) -> Result<(), Unformatted> {
+    ) -> Result<(), Unformatted>
+    where
+        &'a T: Into<DeclaredType<'a>>,
+    {
         let constants: Vec<&'a EnumConstant> = body
             .items
             .iter()
@@ -1458,6 +1442,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn typed_field(&mut self, field: &'a Field) -> Result<(), Unformatted> {
+        let ty = DeclaredType::from(&field.ty);
         let declarators = std::iter::once((None, &field.declarators.first)).chain(
             field
                 .declarators
@@ -1467,11 +1452,7 @@ impl<'a> Visitor<'a> {
         );
         let fragments: Vec<(Option<&'a Lexeme>, &'a TypedDeclarator)> = declarators.collect();
         if field.declarators.rest.is_empty() {
-            self.markdown_javadoc(headed_start(
-                &field.modifiers.modifiers,
-                None,
-                base_start(&field.ty.base),
-            ));
+            self.markdown_javadoc(declared_start(&field.modifiers.modifiers, ty));
         }
         let direction = field_annotation_direction(&field.modifiers.modifiers);
         match fragments.as_slice() {
@@ -1494,35 +1475,15 @@ impl<'a> Visitor<'a> {
                 if !annotations.is_empty() {
                     self.builder.add(FILL_SPACE)?;
                 }
-                let tree =
-                    DeclaredTree::variable(DeclaredType::Selected(DeclaredHead::Type(&field.ty)));
-                let dimensions: &[Dimension] = match (&field.ty, var, tree) {
-                    (
-                        Type {
-                            base:
-                                Base {
-                                    kind:
-                                        BaseKind::Class(ClassType {
-                                            name:
-                                                TypeName {
-                                                    lexeme,
-                                                    kind: NameKind::Var,
-                                                },
-                                            ..
-                                        }),
-                                    ..
-                                },
-                            ..
-                        },
-                        Var::Written,
-                        _,
-                    ) => {
+                let tree = DeclaredTree::variable(ty);
+                let dimensions: &[Dimension] = match (ty.var(), var, tree) {
+                    (Some(lexeme), Var::Written, _) => {
                         self.token(&lexeme.token, ZERO, None)?;
                         &[]
                     }
                     (_, Var::Unwritten, DeclaredTree::Dropped(_)) => &[],
-                    (field_ty, _, _) => {
-                        self.field_type(field_ty)?;
+                    (_, _, _) => {
+                        self.field_type(ty)?;
                         &declarator.dimensions
                     }
                 };
@@ -1586,8 +1547,8 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.typed_base(&field.ty.base)?;
-                self.typed_dimensions(&field.ty.dimensions)?;
+                self.typed_element(ty)?;
+                self.typed_dimensions(ty.dimensions())?;
                 for (index, &(comma, declarator)) in fragments.iter().enumerate() {
                     if let Some(comma) = comma {
                         self.token(&comma.token, ZERO, None)?;
@@ -1596,9 +1557,9 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_ZERO)?;
                     self.token(&declarator.name.token, ZERO, None)?;
                     match comma {
-                        None => self.typed_dimensions(
-                            field.ty.dimensions.iter().chain(&declarator.dimensions),
-                        )?,
+                        None => {
+                            self.typed_dimensions(ty.dimensions().chain(&declarator.dimensions))?
+                        }
                         Some(_) => self.typed_dimensions(&declarator.dimensions)?,
                     }
                     if let Some((equals, initializer)) = &declarator.initializer {
@@ -1629,10 +1590,10 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    fn field_type(&mut self, ty: &'a Type) -> Result<(), Unformatted> {
-        self.typed_base(&ty.base)?;
+    fn field_type(&mut self, ty: DeclaredType<'a>) -> Result<(), Unformatted> {
+        self.typed_element(ty)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
-        self.typed_dimensions(&ty.dimensions)?;
+        self.typed_dimensions(ty.dimensions())?;
         self.builder.add(CLOSE)
     }
 
@@ -2118,7 +2079,7 @@ impl<'a> Visitor<'a> {
                             ..fragment
                         },
                         None,
-                        Self::local_type,
+                        Self::field_type,
                     )?;
                 }
                 self.builder.add(CLOSE)?;
@@ -2404,7 +2365,7 @@ impl<'a> Visitor<'a> {
                 variable,
                 *fragment,
                 Some(trailing),
-                Self::local_type,
+                Self::field_type,
             ),
             _ => {
                 let typed_modifiers: &'a [Modifier] = match &variable.modifiers {
@@ -2419,13 +2380,9 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(OPEN_ZERO)?;
-                match &variable.ty {
-                    TypeOrVoid::Type(ty) => {
-                        self.typed_base(&ty.base)?;
-                        self.typed_dimensions(&ty.dimensions)?;
-                    }
-                    void @ TypeOrVoid::Void { .. } => self.typed_type_or_void(void)?,
-                }
+                let ty = DeclaredType::from(&variable.ty);
+                self.typed_element(ty)?;
+                self.typed_dimensions(ty.dimensions())?;
                 for (index, fragment) in fragments.iter().enumerate() {
                     if let Some(comma) = fragment.comma {
                         self.token(&comma.token, ZERO, None)?;
@@ -2433,11 +2390,11 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE_BREAK)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.token(&fragment.declarator.name.token, ZERO, None)?;
-                    match (&variable.ty, fragment.comma) {
-                        (TypeOrVoid::Type(ty), None) => self.typed_dimensions(
-                            ty.dimensions.iter().chain(&fragment.declarator.dimensions),
+                    match fragment.comma {
+                        None => self.typed_dimensions(
+                            ty.dimensions().chain(&fragment.declarator.dimensions),
                         )?,
-                        _ => self.typed_dimensions(&fragment.declarator.dimensions)?,
+                        Some(_) => self.typed_dimensions(&fragment.declarator.dimensions)?,
                     }
                     if let Some((equals, value)) = fragment.initializer {
                         self.builder.add(SPACE)?;
@@ -2474,7 +2431,7 @@ impl<'a> Visitor<'a> {
         variable: &'a LocalVariable,
         fragment: Fragment<'a>,
         trailing: Option<&'a Lexeme>,
-        write_type: impl FnOnce(&mut Self, &'a TypeOrVoid) -> Result<(), Unformatted>,
+        write_type: impl FnOnce(&mut Self, DeclaredType<'a>) -> Result<(), Unformatted>,
     ) -> Result<(), Unformatted> {
         let typed_modifiers: &'a [Modifier] = match &variable.modifiers {
             LocalModifiers::Absent => &[],
@@ -2505,33 +2462,14 @@ impl<'a> Visitor<'a> {
         if !annotations.is_empty() {
             self.builder.add(FILL_SPACE)?;
         }
-        let tree = DeclaredTree::variable((&variable.ty).into());
-        let dimensions: &[Dimension] = match (&variable.ty, var, tree) {
-            (
-                TypeOrVoid::Type(Type {
-                    base:
-                        Base {
-                            kind:
-                                BaseKind::Class(ClassType {
-                                    name:
-                                        TypeName {
-                                            lexeme,
-                                            kind: NameKind::Var,
-                                        },
-                                    ..
-                                }),
-                            ..
-                        },
-                    ..
-                }),
-                Var::Written,
-                _,
-            ) => {
+        let ty = DeclaredType::from(&variable.ty);
+        let dimensions: &[Dimension] = match (ty.var(), var, DeclaredTree::variable(ty)) {
+            (Some(lexeme), Var::Written, _) => {
                 self.token(&lexeme.token, ZERO, None)?;
                 &[]
             }
             (_, Var::Unwritten, DeclaredTree::Dropped(_)) => &[],
-            (ty, _, _) => {
+            (_, _, _) => {
                 write_type(self, ty)?;
                 &fragment.declarator.dimensions
             }
@@ -2582,23 +2520,16 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    fn local_type(&mut self, ty: &'a TypeOrVoid) -> Result<(), Unformatted> {
-        match ty {
-            TypeOrVoid::Type(ty) => self.field_type(ty),
-            void @ TypeOrVoid::Void { .. } => self.typed_type_or_void(void),
-        }
-    }
-
     fn resource_type(
         &mut self,
-        ty: &'a TypeOrVoid,
+        ty: DeclaredType<'a>,
         name_dimensions: &'a [Dimension],
     ) -> Result<(), Unformatted> {
         match (ty, name_dimensions) {
-            (TypeOrVoid::Type(ty), [_, ..]) => {
+            (DeclaredType::Selected(_), [_, ..]) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                self.typed_base(&ty.base)?;
-                let mut dimensions = ty.dimensions.iter().chain(name_dimensions);
+                self.typed_element(ty)?;
+                let mut dimensions = ty.dimensions().chain(name_dimensions);
                 self.typed_dimensions(&mut dimensions)?;
                 match dimensions.any(|dimension| !dimension.annotations.is_empty()) {
                     true => Err(rejected(
@@ -2608,7 +2539,7 @@ impl<'a> Visitor<'a> {
                     false => self.builder.add(CLOSE),
                 }
             }
-            (ty, _) => self.typed_type_or_void(ty),
+            (_, _) => self.typed_type_or_void(ty),
         }
     }
 
@@ -2848,33 +2779,22 @@ impl<'a> Visitor<'a> {
         let start = method_start(&method.modifiers.modifiers, method);
         self.markdown_javadoc(start);
         self.builder.add(Op::Sync(start.start))?;
-        let returned = match &method.returns {
-            Returns::Constructor => None,
-            Returns::Void { keyword, .. } => Some(ReturnType::Void(keyword)),
-            Returns::Value(ty) => Some(ReturnType::Value(ty)),
-        };
-        let own_typed: &'a [Annotation] = match &method.returns {
-            Returns::Void { annotations, .. } => annotations,
-            Returns::Value(ty) => &ty.base.annotations,
-            Returns::Constructor => &[],
-        };
-        let own = own_typed.len();
+        let returned = DeclaredType::returned(&method.returns);
+        let own_typed = returned.map_or(&[][..], DeclaredType::annotations);
         let type_annotations = self.typed_modifiers(
             leading_modifiers(&method.modifiers.modifiers, method.parameters.as_ref()),
             Direction::Vertical,
             None,
         )?;
         let own_annotations: Vec<&'a Annotation> = own_typed.iter().collect();
-        let (leading, return_annotations) = match (&method.parameters, &method.returns, own) {
-            (_, Returns::Constructor, _) => {
+        let (leading, return_annotations) = match (&method.parameters, returned, own_typed) {
+            (_, None, _) => {
                 self.vertical_annotations(&type_annotations)?;
                 (Vec::new(), Vec::new())
             }
-            (None, Returns::Void { .. } | Returns::Value(_), _) => (Vec::new(), type_annotations),
-            (Some(_), Returns::Void { .. } | Returns::Value(_), 0) => {
-                (type_annotations, Vec::new())
-            }
-            (Some(_), Returns::Void { .. } | Returns::Value(_), _) => (
+            (None, Some(_), _) => (Vec::new(), type_annotations),
+            (Some(_), Some(_), []) => (type_annotations, Vec::new()),
+            (Some(_), Some(_), [_, ..]) => (
                 type_annotations,
                 match appended {
                     Appended::Once => own_annotations,
@@ -2914,46 +2834,8 @@ impl<'a> Visitor<'a> {
                 self.inline_annotations(&return_annotations)?;
                 self.builder.add(SPACE_BREAK)?;
             }
-            match (returns, own) {
-                (
-                    ReturnType::Value(Type {
-                        base:
-                            Base {
-                                kind: BaseKind::Primitive(keyword),
-                                ..
-                            },
-                        dimensions,
-                    }),
-                    1..,
-                ) => {
-                    self.builder.add(Op::Sync(keyword.token.start))?;
-                    self.token(&keyword.token, ZERO, None)?;
-                    self.typed_dimensions(dimensions)?;
-                }
-                (
-                    ReturnType::Value(Type {
-                        base:
-                            Base {
-                                kind: BaseKind::Class(class),
-                                ..
-                            },
-                        dimensions,
-                    }),
-                    1..,
-                ) => {
-                    let name = &class.name.lexeme.token;
-                    self.class_members(Class::Names(name, Vec::new()), class, name.start)?;
-                    self.typed_dimensions(dimensions)?;
-                }
-                (ReturnType::Value(value), _) => {
-                    self.typed_base(&value.base)?;
-                    self.typed_dimensions(&value.dimensions)?;
-                }
-                (ReturnType::Void(keyword), _) => {
-                    self.builder.add(Op::Sync(keyword.token.start))?;
-                    self.token(&keyword.token, ZERO, None)?;
-                }
-            }
+            self.typed_element(returns)?;
+            self.typed_dimensions(returns.dimensions())?;
             self.builder.add(CLOSE)?;
         }
         if after_parameters || returned.is_some() {

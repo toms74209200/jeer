@@ -395,12 +395,12 @@ impl<'a> Visitor<'a> {
                 if !cast.bounds.is_empty() {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                 }
-                self.typed_argument_type(cast.ty.as_ref())?;
+                self.typed_type_or_void(cast.ty.as_ref())?;
                 for (amp, bound) in &cast.bounds {
                     self.builder.add(FILL_SPACE)?;
                     self.token(&amp.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.typed_argument_type(bound.as_ref())?;
+                    self.typed_type_or_void(bound.as_ref())?;
                 }
                 if !cast.bounds.is_empty() {
                     self.builder.add(CLOSE)?;
@@ -504,10 +504,6 @@ impl<'a> Visitor<'a> {
         arguments: Option<&'a TypeArguments>,
         selected: &'a [instanceof::Selected],
     ) -> Result<(), Unformatted> {
-        let annotations: Vec<&Annotation> = annotations
-            .into_iter()
-            .chain(&ty.base.annotations)
-            .collect();
         let start = match annotations.first() {
             Some(annotation) => &annotation.at.token,
             None => base_name(&ty.base),
@@ -699,7 +695,7 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::{AnnotatedType, Primary, basic, named_base};
-    use crate::gjf::visitor::declared::DeclaredHead;
+    use crate::gjf::visitor::declared::DeclaredType;
     use crate::gjf::visitor::selectors::Base;
     use crate::gjf::visitor::selectors::{Leader, Named, Qualifying};
     use crate::lexer::token::Token;
@@ -835,8 +831,11 @@ mod tests {
         let Member::Field(field) = member.as_ref() else {
             panic!("{source}");
         };
+        let DeclaredType::Selected(head) = DeclaredType::from(&field.ty) else {
+            panic!("{source}");
+        };
         let primaries = [
-            Primary::Declared(DeclaredHead::Type(&field.ty)),
+            Primary::Declared(head),
             Primary::Annotated(AnnotatedType {
                 name: &field.declarators.first.name.token,
                 class: &[],

@@ -1,4 +1,4 @@
-use super::visitor::declared::{DeclaredHead, DeclaredTree, DeclaredType};
+use super::visitor::declared::DeclaredTree;
 use crate::parser::annotated::{
     AnnotatedName, AnnotatedReference, Qualifier, Selected, Unreferenced,
 };
@@ -445,8 +445,7 @@ impl Walk for Member {
             Member::Method(method) => method.walk(reader, found),
             Member::Field(field) => {
                 let found = field.modifiers.walk(reader, found);
-                let ty = DeclaredType::Selected(DeclaredHead::Type(&field.ty));
-                match DeclaredTree::variable(ty) {
+                match DeclaredTree::variable((&field.ty).into()) {
                     DeclaredTree::Kept(_) => {
                         field.declarators.walk(reader, field.ty.walk(reader, found))
                     }

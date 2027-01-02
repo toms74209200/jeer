@@ -30,7 +30,7 @@ impl<'a> TypedArgument<'a> for Argument {
 
 impl<'a> TypedArgument<'a> for ArgumentType {
     fn typed(&'a self, visitor: &mut Visitor<'a>) -> Result<(), Unformatted> {
-        visitor.typed_argument_type(self)
+        visitor.typed_type_or_void(self)
     }
 }
 
@@ -177,7 +177,7 @@ impl<'a> Visitor<'a> {
 
     fn typed_argument(&mut self, argument: &'a Argument) -> Result<(), Unformatted> {
         match argument {
-            Argument::Type(argument) => self.typed_argument_type(argument),
+            Argument::Type(argument) => self.typed_type_or_void(argument),
             Argument::Wildcard {
                 annotations,
                 question,
@@ -194,20 +194,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE)?;
                     self.token(&keyword.token, ZERO, None)?;
                     self.builder.add(SPACE_BREAK)?;
-                    self.typed_argument_type(bound)?;
+                    self.typed_type_or_void(bound)?;
                     self.builder.add(CLOSE)?;
                 }
                 self.builder.add(CLOSE)
             }
         }
-    }
-
-    pub(super) fn typed_argument_type(
-        &mut self,
-        argument: &'a ArgumentType,
-    ) -> Result<(), Unformatted> {
-        let ArgumentType { ty, rest } = argument;
-        self.typed_type_or_void(DeclaredType::selected(ty, rest))
     }
 
     pub(super) fn typed_tested_type(
@@ -236,21 +228,38 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         match ty.into() {
             DeclaredType::Selected(DeclaredHead::Type(ty)) => self.typed_type(ty),
-            DeclaredType::Void {
+            DeclaredType::Selected(DeclaredHead::Tested {
+                ty,
+                arguments,
+                rest,
+            }) => self.typed_tested_type(ty.base.annotations.iter().collect(), ty, arguments, rest),
+            void @ DeclaredType::Void {
                 annotations,
                 keyword,
             } => {
                 self.builder
                     .add(Op::Sync(annotated_start(annotations, keyword).start))?;
                 self.type_annotations(annotations)?;
-                self.builder.add(Op::Sync(keyword.token.start))?;
-                self.token(&keyword.token, ZERO, None)
+                self.typed_element(void)
+            }
+            referenced @ DeclaredType::Referenced { .. } => self.typed_element(referenced),
+        }
+    }
+
+    pub(super) fn typed_element(&mut self, ty: DeclaredType<'a>) -> Result<(), Unformatted> {
+        match ty {
+            DeclaredType::Selected(DeclaredHead::Type(ty)) => {
+                self.typed_base_annotated_by(Vec::new(), &ty.base.kind)
             }
             DeclaredType::Selected(DeclaredHead::Tested {
                 ty,
                 arguments,
                 rest,
-            }) => self.typed_tested_type(Vec::new(), ty, arguments, rest),
+            }) => self.typed_selected_type(Vec::new(), ty, arguments, &rest.selected),
+            DeclaredType::Void { keyword, .. } => {
+                self.builder.add(Op::Sync(keyword.token.start))?;
+                self.token(&keyword.token, ZERO, None)
+            }
             DeclaredType::Referenced { head, referenced } => {
                 self.typed_expression((head, referenced))
             }

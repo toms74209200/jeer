@@ -416,7 +416,7 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::{Assignment, Side, assignment_end, side_end, side_start};
-    use crate::gjf::visitor::declared::DeclaredHead;
+    use crate::gjf::visitor::declared::{DeclaredHead, DeclaredType};
     use crate::parser::compilation_unit::Item;
     use crate::parser::continued::{Conditioning, Operated};
     use crate::parser::declarations::{Initializer, Member};
@@ -443,9 +443,12 @@ mod tests {
             postfixes: Vec::new(),
             continued: None,
         };
+        let DeclaredType::Selected(head) = DeclaredType::from(&field.ty) else {
+            panic!("{source}");
+        };
         let sides = [
             Side::Operation(&assigned.target.condition),
-            Side::Referenced(DeclaredHead::Type(&field.ty), &referenced),
+            Side::Referenced(head, &referenced),
         ];
 
         let starts: Vec<&str> = sides
@@ -553,8 +556,11 @@ mod tests {
             postfixes: Vec::new(),
             continued: None,
         };
+        let DeclaredType::Selected(head) = DeclaredType::from(&field.ty) else {
+            panic!("{source}");
+        };
 
-        let end = side_end(Side::Referenced(DeclaredHead::Type(&field.ty), &referenced));
+        let end = side_end(Side::Referenced(head, &referenced));
 
         assert_eq!(&source[..end.end], "java.util.List<T>");
     }
