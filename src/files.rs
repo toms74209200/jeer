@@ -10,6 +10,7 @@ mod lines;
 mod name;
 mod series;
 mod shown;
+mod source;
 mod verdict;
 mod walk;
 
