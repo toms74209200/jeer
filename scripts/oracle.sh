@@ -31,7 +31,8 @@ rm -rf "$work" && mkdir -p "$work" || workflow_failure "cannot create $work"
 
 list=$(mktemp) || workflow_failure "mktemp failed"
 trap 'rm -f "$list" "$list.log"' EXIT
-(cd "$input_root" && find . -type f -name '*.java' | sed 's#^\./##' | LC_ALL=C sort | xargs -r -d '\n' sha256sum) >"$list"
+(set -o pipefail && cd "$input_root" && find . -type f -name '*.java' | sed 's#^\./##' | LC_ALL=C sort | xargs -r -d '\n' sha256sum) >"$list" ||
+	workflow_failure "cannot hash the inputs of $input_root"
 
 pending=0
 while read -r hash rel; do
