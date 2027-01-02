@@ -325,7 +325,7 @@ mod tests {
             let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let outcome = match plan(&args) {
-                Ok(Plan::Stdin(plan, Mode::Format)) => Some(cli::run(plan, b"class A {}  ")),
+                Ok(Plan::Stdin(plan, Mode::Format)) => Some(cli::run(plan, "class A {}  ")),
                 Ok(_) | Err(_) => None,
             };
 
@@ -410,7 +410,7 @@ mod tests {
 
             let outcome = match plan(&args) {
                 Ok(Plan::Stdin(plan, Mode::Check(Report::Lines))) => {
-                    Some(cli::run(plan, b"class A {}  "))
+                    Some(cli::run(plan, "class A {}  "))
                 }
                 Ok(_) | Err(_) => None,
             };
@@ -468,7 +468,7 @@ mod tests {
 
             let outcome = match plan(&args) {
                 Ok(Plan::Stdin(plan, Mode::Check(Report::Diff))) => {
-                    Some(cli::run(plan, b"class A {}  "))
+                    Some(cli::run(plan, "class A {}  "))
                 }
                 Ok(_) | Err(_) => None,
             };
@@ -558,7 +558,7 @@ mod tests {
 
             let outcome = match plan(&args) {
                 Ok(Plan::Stdin(plan, Mode::Check(Report::Json))) => {
-                    Some(cli::run(plan, b"class A {}  "))
+                    Some(cli::run(plan, "class A {}  "))
                 }
                 Ok(_) | Err(_) => None,
             };
