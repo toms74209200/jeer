@@ -62,56 +62,48 @@
 > /// @see C ` [B]
 > class A { }
 
-~
 < import a.B;
 < /// [B]: x\)
 < class A { }
 <
 =
 
-~
 < import a.B;
 < /// [B]: x\a
 < class A { }
 <
 =
 
-~
 < import a.B;
 < /// [B]: x\
 < class A { }
 <
 =
 
-~
 < import a.B;
 < /// [B]: \)
 < class A { }
 <
 =
 
-~
 < import a.B;
 < /// > [B]: x\)
 < class A { }
 <
 =
 
-~
 < import a.B;
 < /// - [B]: x\)
 < class A { }
 <
 =
 
-~
 < import a.B;
 < /// @since [B]: x\)
 < class A { }
 <
 =
 
-~
 < import a.B;
 < /// a
 < ///
@@ -120,7 +112,6 @@
 <
 =
 
-~
 < import a.B;
 < /// [B]
 < ///
@@ -180,7 +171,6 @@
 <
 =
 
-~
 < import a.B;
 < /// [B]: x{
 < class A { }

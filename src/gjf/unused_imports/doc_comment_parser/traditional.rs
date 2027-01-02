@@ -47,7 +47,7 @@ impl Markup for Html {
                 parser.bp += line - blank.take_while(|&&c| c == SPACE || c == TAB).count();
                 parser.newline = false;
                 parser.advance(1);
-                Ok(Step::Text(phase, Run::Text))
+                Ok(Step::Text(phase, Run::Text { end: parser.bp }))
             }
         }
     }
