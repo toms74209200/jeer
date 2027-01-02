@@ -1206,7 +1206,7 @@ fn declaration(parameter: &Explicit, decoded: &Translated) -> String {
         name,
         dimensions: trailing,
     } = parameter;
-    let (base, own) = match (declared, rest.selected.as_slice()) {
+    let (base, own) = match (declared, &*rest.selected) {
         (TypeOrVoid::Type(Type { base, dimensions }), []) => (
             typed(
                 &Type {
@@ -1221,13 +1221,14 @@ fn declaration(parameter: &Explicit, decoded: &Translated) -> String {
             type_rest(
                 cast_type(ty, decoded),
                 &TypeRest {
-                    selected: selected.to_vec(),
+                    selected: selected.into(),
                     bracketed: None,
                 },
                 decoded,
             ),
             rest.bracketed
-                .iter()
+                .as_deref()
+                .into_iter()
                 .flat_map(|Bracketed { first, dimensions }| {
                     std::iter::once(first).chain(dimensions)
                 })
@@ -1401,7 +1402,7 @@ fn type_rest(printed: String, rest: &TypeRest, decoded: &Translated) -> String {
             )
         },
     );
-    match bracketed {
+    match bracketed.as_deref() {
         None => printed,
         Some(Bracketed { first, dimensions }) => format!(
             "{printed}{}{}",

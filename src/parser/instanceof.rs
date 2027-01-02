@@ -40,8 +40,8 @@ pub(crate) struct Bracketed {
 
 #[derive(Clone, Default)]
 pub(crate) struct TypeRest {
-    pub(crate) selected: Vec<Selected>,
-    pub(crate) bracketed: Option<Bracketed>,
+    pub(crate) selected: Box<[Selected]>,
+    pub(crate) bracketed: Option<Box<Bracketed>>,
 }
 
 #[derive(Clone)]
@@ -135,15 +135,15 @@ impl TypeRestGrammar {
                         Ok((
                             (
                                 TypeRest {
-                                    selected,
-                                    bracketed: Some(Bracketed {
+                                    selected: selected.into(),
+                                    bracketed: Some(Box::new(Bracketed {
                                         first: Dimension {
                                             annotations,
                                             open,
                                             close,
                                         },
                                         dimensions,
-                                    }),
+                                    })),
                                 },
                                 unbracketed,
                             ),
@@ -181,7 +181,7 @@ impl TypeRestGrammar {
             _ => Ok((
                 (
                     TypeRest {
-                        selected,
+                        selected: selected.into(),
                         bracketed: None,
                     },
                     Unbracketed::read(annotations),
@@ -385,10 +385,7 @@ impl Grammar for TypeTestTarget {
                         dimensions: std::iter::once(first).chain(dimensions).collect(),
                     }),
                     arguments: None,
-                    rest: TypeRest {
-                        selected: Vec::new(),
-                        bracketed: None,
-                    },
+                    rest: TypeRest::default(),
                     referenced,
                 };
                 match tailing {
@@ -414,9 +411,13 @@ impl Grammar for TypeTestTarget {
                     rest,
                 ) = TYPE_REST.run(rest).map_err(commit)?;
                 let ((bracketed, tailing), rest) = match bracketed {
-                    Some(Bracketed { first, dimensions }) => {
+                    Some(bracketed) => {
+                        let Bracketed { first, dimensions } = *bracketed;
                         let ((first, tailing), rest) = reference(first, rest)?;
-                        ((Some(Bracketed { first, dimensions }), tailing), rest)
+                        (
+                            (Some(Box::new(Bracketed { first, dimensions })), tailing),
+                            rest,
+                        )
                     }
                     None => ((None, Tailing::None), rest),
                 };

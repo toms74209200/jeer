@@ -236,7 +236,7 @@ pub(super) fn annotated_dimension(
 
 impl TypeRest {
     pub(super) fn annotated_dimension(&self, ty: &Type) -> Option<usize> {
-        match (&self.bracketed, self.selected.as_slice()) {
+        match (&self.bracketed, &*self.selected) {
             (Some(bracketed), _) => {
                 annotated_dimension(Some(&bracketed.first), &bracketed.dimensions)
             }
@@ -251,7 +251,7 @@ impl TypeRest {
         ty: &Type,
         arguments: Option<&TypeArguments>,
     ) -> Option<usize> {
-        let innermost = match self.selected.as_slice() {
+        let innermost = match &*self.selected {
             [] => None,
             [_, ..] => base,
         };
