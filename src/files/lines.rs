@@ -13,8 +13,8 @@ struct Places {
     new: Vec<usize>,
 }
 
-fn places<'a>(old: &[&'a [u8]], new: &[&'a [u8]], within: &Edit) -> Vec<Places> {
-    let mut found: HashMap<&[u8], Places> = HashMap::new();
+fn places<'a>(old: &[&'a str], new: &[&'a str], within: &Edit) -> Vec<Places> {
+    let mut found: HashMap<&str, Places> = HashMap::new();
     let Edit {
         old: olds,
         new: news,
@@ -57,9 +57,9 @@ fn gaps(kept: &[(usize, usize)], end: (usize, usize)) -> Vec<Edit> {
         .collect()
 }
 
-pub fn edits(old: &[u8], new: &[u8]) -> Vec<Edit> {
-    let old: Vec<&[u8]> = old.split_inclusive(|&byte| byte == b'\n').collect();
-    let new: Vec<&[u8]> = new.split_inclusive(|&byte| byte == b'\n').collect();
+pub fn edits(old: &str, new: &str) -> Vec<Edit> {
+    let old: Vec<&str> = old.split_inclusive('\n').collect();
+    let new: Vec<&str> = new.split_inclusive('\n').collect();
     let end = (old.len(), new.len());
     let whole = Edit {
         old: 0..old.len(),
@@ -118,7 +118,7 @@ mod tests {
             ("}\na\n}\nx\n}\nb\n", "}\na\n}\n}\nb\n", &[[3, 4, 3, 3]]),
         ];
         for (old, new, expected) in cases {
-            let found = edits(old.as_bytes(), new.as_bytes());
+            let found = edits(old, new);
 
             let expected: Vec<Edit> = expected
                 .iter()
@@ -132,27 +132,14 @@ mod tests {
     }
 
     #[test]
-    fn when_edits_with_bytes_that_are_not_utf8_then_returns_the_line_that_holds_them() {
-        let found = edits(b"a\n\xff\n", "a\n\u{fffd}\n".as_bytes());
-
-        assert_eq!(
-            found,
-            [Edit {
-                old: 1..2,
-                new: 1..2
-            }]
-        );
-    }
-
-    #[test]
     fn when_edits_with_any_two_texts_then_returns_edits_that_turn_the_old_one_into_the_new() {
         let random = RandomState::new();
         for round in 0..500_u64 {
-            let text = |side: u8| -> Vec<u8> {
+            let text = |side: u8| -> String {
                 (0..random.hash_one((round, side)) % 20)
                     .flat_map(|at| {
                         let letter = random.hash_one((round, side, at)) % 6;
-                        [b'a' + u8::try_from(letter).unwrap_or(0), b'\n']
+                        [char::from(b'a' + u8::try_from(letter).unwrap_or(0)), '\n']
                     })
                     .collect()
             };
@@ -160,9 +147,9 @@ mod tests {
 
             let found = edits(&old, &new);
 
-            let old_lines: Vec<&[u8]> = old.split_inclusive(|&byte| byte == b'\n').collect();
-            let new_lines: Vec<&[u8]> = new.split_inclusive(|&byte| byte == b'\n').collect();
-            let replaced: Vec<&[u8]> = found.iter().rev().fold(old_lines, |lines, edit| {
+            let old_lines: Vec<&str> = old.split_inclusive('\n').collect();
+            let new_lines: Vec<&str> = new.split_inclusive('\n').collect();
+            let replaced: Vec<&str> = found.iter().rev().fold(old_lines, |lines, edit| {
                 [
                     &lines[..edit.old.start],
                     &new_lines[edit.new.clone()],
@@ -220,8 +207,8 @@ mod tests {
 
     #[test]
     fn when_places_with_a_gap_then_returns_where_its_lines_stand_in_each_text() {
-        let old: [&[u8]; 4] = [b"a", b"b", b"a", b"c"];
-        let new: [&[u8]; 4] = [b"a", b"a", b"d", b"b"];
+        let old = ["a", "b", "a", "c"];
+        let new = ["a", "a", "d", "b"];
         let within = Edit {
             old: 1..3,
             new: 1..3,

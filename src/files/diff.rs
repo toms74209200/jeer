@@ -3,7 +3,6 @@ use std::ops::Range;
 use std::path::{Component, Path};
 
 use super::lines::{self, Edit};
-use super::name::Name;
 use super::verdict::Change;
 use crate::cli::Outcome;
 
@@ -49,17 +48,14 @@ fn git_name(side: &str, path: &Path) -> String {
     }
 }
 
-pub fn unified(given: &Name, path: &Path, change: &Change) -> Result<String, String> {
-    let source = std::str::from_utf8(&change.source).map_err(|error| {
-        format!("jeer: cannot show the changes of {given} as a diff: {error}\n")
-    })?;
-    let old: Vec<&str> = source.split_inclusive('\n').collect();
+pub fn unified(path: &Path, change: &Change) -> String {
+    let old: Vec<&str> = change.source.split_inclusive('\n').collect();
     let new: Vec<&str> = change.formatted.split_inclusive('\n').collect();
     let side = |lines: Range<usize>| match lines.is_empty() {
         true => format!("{},0", lines.start),
         false => format!("{},{}", lines.start + 1, lines.len()),
     };
-    let edits = lines::edits(&change.source, change.formatted.as_bytes());
+    let edits = lines::edits(&change.source, &change.formatted);
     let hunks = edits
         .into_iter()
         .fold(Vec::<Hunk>::new(), |mut hunks, edit| {
@@ -111,16 +107,14 @@ pub fn unified(given: &Name, path: &Path, change: &Change) -> Result<String, Str
         once(header).chain(body).collect::<Vec<String>>()
     });
     let names = format!("--- {}\n+++ {}\n", git_name("a", path), git_name("b", path));
-    Ok(once(names).chain(shown).collect())
+    once(names).chain(shown).collect()
 }
 
-pub fn stdin(source: Vec<u8>, outcome: Outcome) -> Outcome {
+pub fn stdin(source: String, outcome: Outcome) -> Outcome {
     match outcome {
         Outcome::Unchanged(_) => Outcome::Unchanged(String::new()),
         Outcome::Changed(formatted) => {
-            let path = Path::new("<stdin>");
-            unified(&Name::from(path), path, &Change { source, formatted })
-                .map_or_else(Outcome::Internal, Outcome::Changed)
+            Outcome::Changed(unified(Path::new("<stdin>"), &Change { source, formatted }))
         }
         Outcome::Rejected(_) | Outcome::Usage(_) | Outcome::Internal(_) => outcome,
     }
@@ -191,51 +185,16 @@ mod tests {
         ];
         for (source, formatted, hunks) in cases {
             let change = Change {
-                source: source.as_bytes().to_vec(),
+                source: source.to_owned(),
                 formatted: formatted.to_owned(),
             };
 
-            let diff = unified(
-                &Name::from(Path::new("./d/A.java")),
-                Path::new("d/A.java"),
-                &change,
-            );
+            let diff = unified(Path::new("d/A.java"), &change);
 
             assert_eq!(
                 diff,
-                Ok(format!("--- a/d/A.java\n+++ b/d/A.java\n{hunks}")),
+                format!("--- a/d/A.java\n+++ b/d/A.java\n{hunks}"),
                 "{source:?} {formatted:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn when_unified_with_a_source_that_is_not_utf8_then_returns_an_error_with_the_given_path_escaped()
-     {
-        let cases: [(&[u8], &[u8], &str); 2] = [
-            (
-                b"d/A.java",
-                b"a\xffb\n",
-                "d/A.java as a diff: invalid utf-8 sequence of 1 bytes from index 1",
-            ),
-            (
-                b"d/B\xff.java",
-                b"\xe3\x81",
-                "d/B\\xff.java as a diff: incomplete utf-8 byte sequence from index 0",
-            ),
-        ];
-        for (path, source, error) in cases {
-            let change = Change {
-                source: source.to_vec(),
-                formatted: "a\n".to_owned(),
-            };
-            let given = Name::from(Path::new(OsStr::from_bytes(path)));
-
-            let diff = unified(&given, Path::new("own/A.java"), &change);
-
-            assert_eq!(
-                diff,
-                Err(format!("jeer: cannot show the changes of {error}\n"))
             );
         }
     }
@@ -299,22 +258,9 @@ mod tests {
             ),
         ];
         for (outcome, expected) in cases {
-            let shown = stdin(b"a\n".to_vec(), outcome);
+            let shown = stdin("a\n".to_owned(), outcome);
 
             assert_eq!(shown, expected);
         }
-    }
-
-    #[test]
-    fn when_stdin_with_a_changed_source_that_is_not_utf8_then_returns_an_internal_error() {
-        let shown = stdin(b"\xff".to_vec(), Outcome::Changed("\u{fffd}\n".to_owned()));
-
-        assert_eq!(
-            shown,
-            Outcome::Internal(
-                "jeer: cannot show the changes of <stdin> as a diff: invalid utf-8 sequence of 1 bytes from index 0\n"
-                    .to_owned()
-            )
-        );
     }
 }

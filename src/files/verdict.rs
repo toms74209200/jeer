@@ -29,7 +29,7 @@ impl<T> Verdict<T> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Change {
-    pub source: Vec<u8>,
+    pub source: String,
     pub formatted: String,
 }
 
@@ -85,10 +85,7 @@ where
     match formatted {
         Err(error) => Judged::Unread(error),
         Ok(Ok((source, formatted))) if formatted == source => Judged::Unchanged,
-        Ok(Ok((source, formatted))) => Judged::Changed(Change {
-            source: source.into_bytes(),
-            formatted,
-        }),
+        Ok(Ok((source, formatted))) => Judged::Changed(Change { source, formatted }),
         Ok(Err(rejection)) => Judged::Rejected(rejection),
     }
 }
@@ -131,7 +128,7 @@ mod tests {
             (
                 "class A {}  ",
                 Verdict::Changed(Change {
-                    source: b"class A {}  ".to_vec(),
+                    source: "class A {}  ".to_owned(),
                     formatted: "class A {}\n".to_owned(),
                 }),
             ),
