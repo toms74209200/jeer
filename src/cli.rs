@@ -62,16 +62,15 @@ pub enum Judgement {
     Rejected(Located),
 }
 
-pub fn judge(plan: Plan, stdin: &[u8]) -> Judgement {
-    let source = String::from_utf8_lossy(stdin);
-    match plan.profile.pipeline()(&source) {
-        Ok(formatted) if formatted.as_bytes() == stdin => Judgement::Unchanged(formatted),
+pub fn judge(plan: Plan, stdin: &str) -> Judgement {
+    match plan.profile.pipeline()(stdin) {
+        Ok(formatted) if formatted == stdin => Judgement::Unchanged(formatted),
         Ok(formatted) => Judgement::Changed(formatted),
         Err(rejection) => Judgement::Rejected(rejection),
     }
 }
 
-pub fn run(plan: Plan, stdin: &[u8]) -> Outcome {
+pub fn run(plan: Plan, stdin: &str) -> Outcome {
     match judge(plan, stdin) {
         Judgement::Unchanged(text) => Outcome::Unchanged(text),
         Judgement::Changed(text) => Outcome::Changed(text),
@@ -124,7 +123,7 @@ mod tests {
                 profile: Profile::Gjf,
             };
 
-            let judgement = judge(plan, input.as_bytes());
+            let judgement = judge(plan, input);
 
             assert_eq!(judgement, expected, "{input:?}");
         }
@@ -150,7 +149,7 @@ mod tests {
                 profile: Profile::Gjf,
             };
 
-            let judgement = judge(plan, input.as_bytes());
+            let judgement = judge(plan, input);
 
             assert_eq!(
                 judgement,
@@ -180,8 +179,7 @@ mod tests {
                 .map(|a| (*a).to_owned())
                 .collect();
 
-            let outcome =
-                plan(&args).map_or_else(Outcome::from, |plan| run(plan, input.as_bytes()));
+            let outcome = plan(&args).map_or_else(Outcome::from, |plan| run(plan, input));
 
             assert_eq!(outcome, expected, "{input:?}");
         }
@@ -199,23 +197,10 @@ mod tests {
                 .map(|a| (*a).to_owned())
                 .collect();
 
-            let outcome =
-                plan(&args).map_or_else(Outcome::from, |plan| run(plan, input.as_bytes()));
+            let outcome = plan(&args).map_or_else(Outcome::from, |plan| run(plan, input));
 
             assert_eq!(outcome, Outcome::Rejected(message.to_owned()), "{input:?}");
         }
-    }
-
-    #[test]
-    fn when_run_with_invalid_utf8_then_returns_it_changed_as_java_decodes_it() {
-        let args: Vec<String> = ["--stdin", "--profile", "whitespace"]
-            .iter()
-            .map(|a| (*a).to_owned())
-            .collect();
-
-        let outcome = plan(&args).map_or_else(Outcome::from, |plan| run(plan, b"a\xff\n"));
-
-        assert_eq!(outcome, Outcome::Changed("a\u{fffd}\n".to_owned()));
     }
 
     #[test]
@@ -230,7 +215,7 @@ mod tests {
         for (args, error) in cases {
             let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
 
-            let outcome = plan(&args).map_or_else(Outcome::from, |plan| run(plan, b""));
+            let outcome = plan(&args).map_or_else(Outcome::from, |plan| run(plan, ""));
 
             assert_eq!(
                 outcome,
