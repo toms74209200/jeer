@@ -15,7 +15,7 @@ Standard input against the same bytes as a file, profile gjf. U+FFFD in an answe
 | the same | `--diff` | 3 | `cannot show the changes of <stdin> as a diff: invalid utf-8 sequence of 1 bytes from index 15` | the same |
 | the same | `--check --format=json` | 1 | `"status":"changed"` with line 2 | the same, as `"status":"rejected"` |
 | `class A {`, `  // ` with 0xFF, no `}` | format | 2 | `1:10: reached end of file while parsing` | `2:6: Encoding error! Spotless uses UTF-8 by default.` |
-| `class A {`, `  int a` with 0xFF and `;`, `}` | format | 2 | `2:8: illegal character: '�'` | `2:8: Encoding error! Spotless uses UTF-8 by default.` |
+| `class A {`, `  int a` with 0xFF and `;`, `}` | format | 2 | `2:8: illegal character: '\ufffd'` | `2:8: Encoding error! Spotless uses UTF-8 by default.` |
 | `class A {`, `  // ` with a valid U+FFFD, `}` | format | 0 | the source | accepted as well, exit code 0 |
 
 ## Design
