@@ -20,13 +20,42 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * Spotless reports the line of a refusal but not its column. This asks the google-java-format Spotless runs for
- * both: for 0.java, 1.java and so on in a directory it prints a line with "accepted", "endless", the place of the
- * first error as line:column, or "nowhere" for a refusal without a place, then the class of an exception that is no
- * refusal, and the first line of the message, with a tab before each.
+ * both: for 0.java, 1.java and so on in a directory it prints the line of an Answer each.
  */
 public class RefusalPlaces {
     static final long SECONDS = 20;
     static final int PASSES = 10;
+
+    /** A line for scripts/rare-forms.py, with a tab before each part and the first line of a message. */
+    sealed interface Answer {
+        String line();
+    }
+
+    record Accepted() implements Answer {
+        public String line() {
+            return "accepted";
+        }
+    }
+
+    record Endless() implements Answer {
+        public String line() {
+            return "endless";
+        }
+    }
+
+    record Refused(FormatterDiagnostic first) implements Answer {
+        public String line() {
+            String place = first.line() > 0 ? first.line() + ":" + first.column() : "";
+            return "refused\t" + place + "\t" + firstLine(first.message());
+        }
+    }
+
+    record Crashed(Throwable crash) implements Answer {
+        public String line() {
+            String name = crash.getClass().getName();
+            return "crashed\t" + name + "\t" + firstLine(crash.getMessage() == null ? name : crash.getMessage());
+        }
+    }
 
     static String format(String profile, String source) throws FormatterException {
         if (profile.equals("unused-imports")) {
@@ -48,49 +77,46 @@ public class RefusalPlaces {
         }
     }
 
-    static String firstLine(Object message) {
-        return String.valueOf(message).split("\n", 2)[0];
+    static String firstLine(String message) {
+        return message.split("\n", 2)[0];
     }
 
-    static String answer(String profile, Path file) throws Exception {
+    static Answer answer(String profile, Path file) throws Exception {
         // Spotless reads the line ends so.
         String read = Files.readString(file);
         String source = read.contains("\r\n") ? read.replace("\r", "") : read.replace('\r', '\n');
         try {
             settle(profile, source);
-            return "accepted\t\t";
+            return new Accepted();
         } catch (FormatterException refusal) {
-            FormatterDiagnostic first = refusal.diagnostics().get(0);
-            String place = first.line() > 0 ? first.line() + ":" + first.column() : "nowhere";
-            return place + "\t\t" + firstLine(first.message());
+            return new Refused(refusal.diagnostics().get(0));
         } catch (RuntimeException | Error crash) {
-            String name = crash.getClass().getName();
-            return "nowhere\t" + name + "\t" + firstLine(crash.getMessage() == null ? name : crash.getMessage());
+            return new Crashed(crash);
         }
     }
 
-    static String within(Callable<String> answer) throws Exception {
-        FutureTask<String> task = new FutureTask<>(answer);
+    static Answer within(Callable<Answer> answer) throws Exception {
+        FutureTask<Answer> task = new FutureTask<>(answer);
         Thread thread = new Thread(task);
         thread.setDaemon(true);
         thread.start();
         try {
             return task.get(SECONDS, TimeUnit.SECONDS);
         } catch (TimeoutException endless) {
-            return "endless\t\t";
+            return new Endless();
         }
     }
 
     public static void main(String[] args) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
-        List<Future<String>> answers = new ArrayList<>();
+        List<Future<Answer>> answers = new ArrayList<>();
         for (int i = 0; Files.exists(Path.of(args[1], i + ".java")); i++) {
             Path file = Path.of(args[1], i + ".java");
             answers.add(pool.submit(() -> within(() -> answer(args[0], file))));
         }
         PrintStream out = new PrintStream(System.out, false, StandardCharsets.UTF_8);
-        for (Future<String> answer : answers) {
-            out.print(answer.get() + "\n");
+        for (Future<Answer> answer : answers) {
+            out.print(answer.get().line() + "\n");
         }
         out.flush();
         System.exit(0);

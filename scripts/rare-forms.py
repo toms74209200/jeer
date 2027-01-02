@@ -1,7 +1,8 @@
 """Regression set of short sources in rare forms, in tests/fixtures/<profile>/rare-forms/<topic>.txt.
 
 usage (python3 -I scripts/rare-forms.py ...):
-  check <jeer> [--unmark]                       jeer's answers against the set; --unmark deletes the marks that went stale
+  check <jeer>                                  jeer's answers against the set
+  unmark <jeer>                                 deletes the marks of the sources jeer answers as the oracle does, then checks
   oracle                                        the set's answers against the oracle
   add <jeer> <profile>/<topic> <file> [<n>]     adds the n (50) sources of a file that bring most forms the set lacks, with
                                                 the oracle's answers; the file has one a line, or separated by NUL
@@ -17,6 +18,8 @@ A blank and the text follow the mark, or a JSON string where the text holds what
 """
 
 import collections
+import dataclasses
+import functools
 import heapq
 import json
 import os
@@ -30,9 +33,25 @@ FIXTURES = os.path.join(ROOT, "tests", "fixtures")
 PROFILES = ("gjf", "unused-imports")
 CHUNK = 500
 
-Entry = collections.namedtuple("Entry", "source answer known")
-Text = collections.namedtuple("Text", "text")
-Refusal = collections.namedtuple("Refusal", "place message")
+
+
+def variant(name, *fields):
+    return dataclasses.make_dataclass(name, fields, frozen=True)
+
+
+# An answer is a Text or a Refusal. A place is a pair of the line and the column, or None where there is none.
+Text = variant("Text", "text")
+Refusal = variant("Refusal", "place", "message")
+Entry = variant("Entry", "source", "answer", "known")
+# The oracle has no answer to a source for this reason.
+Unanswered = variant("Unanswered", "reason")
+# What Spotless says of a source beside a Text, with the line or None.
+Reported = variant("Reported", "line", "message")
+# What tools/refusal-places says of a source.
+Accepted = variant("Accepted")
+Endless = variant("Endless")
+Refused = variant("Refused", "place", "message")
+Crashed = variant("Crashed", "name", "message")
 
 
 class Misuse(Exception):
@@ -42,6 +61,11 @@ class Misuse(Exception):
 def misbehaved(kind, value, trace):
     sys.stderr.write("rare-forms: %s: %s\n" % (kind.__name__, value))
     sys.exit(2)
+
+
+def read_place(text):
+    line, column = text.split(":")
+    return int(line), int(column)
 
 
 def marked(mark, text):
@@ -58,8 +82,10 @@ def written(entry):
     lines = ["~"] if entry.known else []
     lines += [marked("<", line) for line in entry.source.split("\n")]
     match entry.answer:
-        case Refusal(place, message):
-            lines.append(marked("!", "%s: %s" % (place, message) if place else message))
+        case Refusal(None, message):
+            lines.append(marked("!", message))
+        case Refusal((line, column), message):
+            lines.append(marked("!", "%d:%d: %s" % (line, column, message)))
         case Text(text) if text == entry.source:
             lines.append("=")
         case Text(text):
@@ -67,6 +93,11 @@ def written(entry):
             lines += [marked(">", line) for line in (text[:-1] if ended else text).split("\n")]
             lines += [] if ended else [">\\"]
     return "\n".join(lines) + "\n"
+
+
+def read_refusal(text):
+    found = re.fullmatch(r"(?:(\d+:\d+): )?(.*)", text, re.S)
+    return Refusal(found[1] and read_place(found[1]), found[2])
 
 
 def read_entry(block, name):
@@ -77,8 +108,7 @@ def read_entry(block, name):
     if not lines["<"] or set(lines) - set("<>=!~") or sum(mark in lines for mark in ">=!") != 1:
         raise Misuse("%s: no entry: %s" % (name, block))
     if "!" in lines:
-        refusal = re.fullmatch(r"(?:(\d+:\d+): )?(.*)", unmarked(lines["!"][0]), re.S)
-        answer = Refusal(refusal[1], refusal[2])
+        answer = read_refusal(unmarked(lines["!"][0]))
     elif "=" in lines:
         answer = Text(source)
     else:
@@ -137,8 +167,8 @@ def jeer_answers(jeer, profile, sources):
             half = len(sources) // 2
             return jeer_answers(jeer, profile, sources[:half]) + jeer_answers(jeer, profile, sources[half:])
         refusals = {
-            int(found[1]): Refusal(found[2], found[3])
-            for found in re.finditer(r"^jeer: \./(\d+)\.java:(?:(\d+:\d+): )?(.*)$", ran.stderr.decode(), re.M)
+            int(found[1]): read_refusal(found[2])
+            for found in re.finditer(r"^jeer: \./(\d+)\.java:(.*)$", ran.stderr.decode(), re.M)
         }
         return [
             refusals.get(index) or Text(read_source(os.path.join(directory, "%d.java" % index)))
@@ -164,6 +194,20 @@ def jar(name):
     return found[-1]
 
 
+def read_placed(line):
+    match line.split("\t", 2):
+        case ["accepted"]:
+            return Accepted()
+        case ["endless"]:
+            return Endless()
+        case ["refused", place, message]:
+            return Refused(read_place(place) if place else None, message)
+        case ["crashed", name, message]:
+            return Crashed(name, message)
+        case _:
+            raise Misuse("tools/refusal-places says: " + line)
+
+
 def places(profile, directory):
     """The place and the message of each refusal, which Spotless gives without the column."""
     names = ("google-java-format-2.0.0", r"guava-[\d.]+-jre", r"commonmark-[\d.]+", r"commonmark-ext-gfm-tables-[\d.]+")
@@ -176,11 +220,11 @@ def places(profile, directory):
     ran = subprocess.run(["java", *flags, "-cp", ":".join(jars), tool, profile, directory], capture_output=True, timeout=600)
     if ran.returncode != 0:
         raise Misuse("the places of the refusals: " + ran.stderr.decode()[-2000:])
-    return [line.split("\t", 2) for line in ran.stdout.decode().split("\n")[:-1]]
+    return [read_placed(line) for line in ran.stdout.decode().split("\n")[:-1]]
 
 
 def spotless_answers(profile, directory, count):
-    """The answers of scripts/oracle.sh: a text, or the line and the message of the refusal."""
+    """The answers of scripts/oracle.sh: a Text, or what it reports of the refusal."""
     with tempfile.TemporaryDirectory() as out:
         subprocess.run([os.path.join(ROOT, "scripts", "oracle.sh"), profile, directory, out], check=True, timeout=600)
         answers = []
@@ -190,33 +234,37 @@ def spotless_answers(profile, directory, count):
                 answers.append(Text(read_source(path)))
                 continue
             error = re.match(r"(?:L(\d+)|LINE_UNDEFINED) [\w-]+\([^)]*\) (?:error: )?(.*)", read_source(path + ".error"))
-            answers.append(Refusal(error[1], error[2]))
+            answers.append(Reported(error[1] and int(error[1]), error[2]))
         return answers
 
 
+def told(placed, spotless):
+    """The oracle's answer: that of Spotless, and the column google-java-format gives for the same refusal."""
+    match placed, spotless:
+        case _, Text():
+            return spotless
+        case Refused(None, message), Reported(None, whole) if whole.removesuffix(" (...)") == message:
+            return Refusal(None, whole)
+        case Refused((line, _) as place, message), Reported(at, whole) if at == line and whole.removesuffix(" (...)") == message:
+            return Refusal(place, whole)
+        case Crashed(name, message), Reported(None, whole) if whole in (message + " (...)", name + " (...)"):
+            return Refusal(None, message + " (...)")
+        case _:
+            return Unanswered("Spotless says %s, google-java-format %s" % (spotless, placed))
+
+
 def oracle_answers(profile, sources):
-    """The oracle's answer to each source, or the reason it has none."""
+    """The oracle's answer to each source, or that it has none."""
     if not sources:
         return []
     with tempfile.TemporaryDirectory() as whole, tempfile.TemporaryDirectory() as ending:
         write_sources(whole, sources)
         placed = places(profile, whole)
-        ends = [index for index, (place, _, _) in enumerate(placed) if place != "endless"]
+        ends = [index for index, place in enumerate(placed) if place != Endless()]
         write_sources(ending, [sources[index] for index in ends])
-        answers = ["javac does not end on it"] * len(sources)
-        for index, answer in zip(ends, spotless_answers(profile, ending, len(ends))):
-            place, crash, message = placed[index]
-            line = place.split(":")[0]
-            match answer:
-                case Text():
-                    answers[index] = answer
-                case Refusal(at, told) if line == (at or "nowhere") and told.removesuffix(" (...)") == message:
-                    answers[index] = Refusal(place if at else None, told)
-                case Refusal(None, told) if crash and told == crash + " (...)":
-                    answers[index] = Refusal(None, message + " (...)")
-                case _:
-                    answers[index] = "Spotless says %s, google-java-format %s %s" % (answer, place, message)
-        return answers
+        spotless = dict(zip(ends, spotless_answers(profile, ending, len(ends))))
+    unanswered = Unanswered("javac does not end on it")
+    return [told(place, spotless[index]) if index in spotless else unanswered for index, place in enumerate(placed)]
 
 
 WORD = re.compile(
@@ -272,8 +320,11 @@ def letter_class(run):
 def forms(profile, source, refusal, known):
     """What tells a source from the others: pairs of neighbouring words, of the runs inside a comment or a literal, and
     a refusal with the words around it. What stands behind a refusal does not count."""
-    line, column = map(int, (refusal and refusal.place or "0:0").split(":"))
-    end = sum(len(text) + 1 for text in source.split("\n")[: line - 1]) + column - 1 if line else len(source)
+    match refusal:
+        case Refusal((line, column), _):
+            end = sum(len(text) + 1 for text in source.split("\n")[: line - 1]) + column - 1
+        case _:
+            end = len(source)
     words, runs, before = [None], set(), 0
     for word in WORD.finditer(source):
         if word.lastgroup == "gap":
@@ -296,20 +347,26 @@ def shown(path):
     return os.path.relpath(path, ROOT)
 
 
-def check(jeer, unmark):
-    agreeing, marks, total, failures = 0, 0, 0, []
+def unmark(jeer):
+    """Deletes the marks of the sources jeer answers as the oracle does."""
     for profile in PROFILES:
         for path, (head, entries) in read_set(profile).items():
             answers = all_jeer_answers(jeer, profile, [entry.source for entry in entries])
-            if unmark:
-                entries = [e._replace(known=e.known and answer != e.answer) for e, answer in zip(entries, answers)]
-                write_file(path, head, entries)
+            known = [entry.known and answer != entry.answer for entry, answer in zip(entries, answers)]
+            write_file(path, head, [dataclasses.replace(e, known=still) for e, still in zip(entries, known)])
+
+
+def check(jeer):
+    agreeing, marks, total, failures = 0, 0, 0, []
+    for profile in PROFILES:
+        for path, (_, entries) in read_set(profile).items():
+            answers = all_jeer_answers(jeer, profile, [entry.source for entry in entries])
             for entry, answer in zip(entries, answers):
                 agrees = answer == entry.answer
                 agreeing += agrees
                 marks += entry.known and not agrees
                 if agrees and entry.known:
-                    failures.append("FAIL %s: jeer agrees now, so the mark ~ goes (check --unmark)\n%s" % (shown(path), written(entry)))
+                    failures.append("FAIL %s: jeer agrees now, so the mark ~ goes (the command unmark)\n%s" % (shown(path), written(entry)))
                 elif not agrees and not entry.known:
                     failures.append("FAIL %s: jeer answers otherwise\n%sjeer:\n%s" % (shown(path), written(entry), written(Entry(entry.source, answer, False))))
                 total += 1
@@ -348,26 +405,41 @@ def most_new(candidates, seen, most):
     return chosen
 
 
-def refusal_of(place, message):
-    return None if place == "accepted" else Refusal(None if place == "nowhere" else place, message)
+def untailed(answer):
+    """The refusal without the sign that the message goes on, which google-java-format itself does not give."""
+    match answer:
+        case Text():
+            return None
+        case Refusal(place, message):
+            return Refusal(place, message.removesuffix(" (...)"))
 
 
-def choose(jeer, profile, sources, entries, most):
+def choose(jeer, most, profile, sources, entries):
+    """The sources, at most so many, that bring most forms the entries lack."""
     with tempfile.TemporaryDirectory() as directory:
         write_sources(directory, sources)
         placed = places(profile, directory)
     candidates = []
-    for source, (place, _, message), answer in zip(sources, placed, all_jeer_answers(jeer, profile, sources)):
-        refusal = refusal_of(place, message)
-        told = answer._replace(message=answer.message.removesuffix(" (...)")) if isinstance(answer, Refusal) else None
-        if place != "endless":
-            candidates.append((source, forms(profile, source, refusal, told != refusal)))
-    refusals = [entry.answer if isinstance(entry.answer, Refusal) else None for entry in entries]
-    seen = [forms(profile, entry.source, refusal, entry.known) for entry, refusal in zip(entries, refusals)]
+    for source, place, answer in zip(sources, placed, all_jeer_answers(jeer, profile, sources)):
+        match place:
+            case Endless():
+                continue
+            case Accepted():
+                refusal = None
+            case Refused(at, message):
+                refusal = Refusal(at, message)
+            case Crashed(_, message):
+                refusal = Refusal(None, message)
+        candidates.append((source, forms(profile, source, refusal, untailed(answer) != refusal)))
+    seen = [forms(profile, entry.source, untailed(entry.answer), entry.known) for entry in entries]
     return most_new(candidates, set().union(*seen), most)
 
 
-def add(jeer, topic, file, most):
+def every(profile, sources, entries):
+    return sources
+
+
+def add(jeer, topic, file, pick):
     profile, name = topic.split("/")
     if profile not in PROFILES:
         raise Misuse("no such profile: " + profile)
@@ -378,16 +450,15 @@ def add(jeer, topic, file, most):
     head, old = files.get(path, ("# " + name, []))
     entries = [entry for _, held in files.values() for entry in held]
     held = {entry.source for entry in entries}
-    sources = [source for source in sources if source not in held]
-    if most is not None:
-        sources = choose(jeer, profile, sources, entries, most)
+    sources = pick(profile, [source for source in sources if source not in held], entries)
     answers = oracle_answers(profile, sources)
     added = []
     for source, answer, jeers in zip(sources, answers, all_jeer_answers(jeer, profile, sources)):
-        if isinstance(answer, str):
-            print("left out, for the oracle gives no answer (%s): %r" % (answer, source))
-        else:
-            added.append(Entry(source, answer, jeers != answer))
+        match answer:
+            case Unanswered(reason):
+                print("left out, for the oracle gives no answer (%s): %r" % (reason, source))
+            case _:
+                added.append(Entry(source, answer, jeers != answer))
     write_file(path, head, old + added)
     print("%s: %d sources added, %d of them known differences" % (shown(path), len(added), sum(entry.known for entry in added)))
 
@@ -395,15 +466,17 @@ def add(jeer, topic, file, most):
 def main(arguments):
     match arguments:
         case ["check", jeer]:
-            return check(os.path.abspath(jeer), False)
-        case ["check", jeer, "--unmark"]:
-            return check(os.path.abspath(jeer), True)
+            return check(os.path.abspath(jeer))
+        case ["unmark", jeer]:
+            unmark(os.path.abspath(jeer))
+            return check(os.path.abspath(jeer))
         case ["oracle"]:
             return oracle()
         case ["add", jeer, topic, file, "--all"]:
-            add(os.path.abspath(jeer), topic, file, None)
+            add(os.path.abspath(jeer), topic, file, every)
         case ["add", jeer, topic, file, *most] if len(most) <= 1:
-            add(os.path.abspath(jeer), topic, file, int(most[0]) if most else 50)
+            pick = functools.partial(choose, os.path.abspath(jeer), int(most[0]) if most else 50)
+            add(os.path.abspath(jeer), topic, file, pick)
         case _:
             raise Misuse(__doc__)
     return True
