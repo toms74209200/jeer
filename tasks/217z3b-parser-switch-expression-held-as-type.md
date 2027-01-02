@@ -21,7 +21,7 @@ So one alternative beside `Void` and `Type` reaches every place but those two. A
 
 One way that compiles `src/gjf` unchanged: the `keyword` of `TypeOrVoid::Void` becomes a sum of the `void` keyword and a boxed expression (`Operand`), which derefs to its first lexeme. The parser builds the value and refuses it as before; 217z3c makes `src/gjf` match on it; 217z3d accepts it and drops the `Deref`. Look for a better one first: the name `Void` then covers an expression, and no context may rename it alone.
 
-217z22 widens `Field`, `Returns`, `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch` to a type with its `TypeRest`. Whatever holds the expression must sit in `TypeOrVoid` (or in the one type 217z22 puts in its place), not in each field.
+217z22c to 217z22e widen `Field`, `Returns`, `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch` to a type with its `TypeRest`. Whatever holds the expression must sit in `TypeOrVoid`, not in each field.
 
 ## Stack
 
