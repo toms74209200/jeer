@@ -18,8 +18,7 @@ pub fn shown(
     working: std::io::Result<PathBuf>,
     change: &Change,
 ) -> Verdict<Shown> {
-    let given = Name::from(path);
-    match (real, working) {
+    let named = match (real, working) {
         (Ok(real), Ok(working)) => {
             let own = real.strip_prefix(&working).unwrap_or(path).to_path_buf();
             Ok((real, own))
@@ -33,10 +32,18 @@ pub fn shown(
         (Ok(_), Err(error)) => Err(format!(
             "jeer: cannot find the working directory: {error}\n"
         )),
-        (Err(error), _) => Err(format!("jeer: cannot resolve {given}: {error}\n")),
+        (Err(error), _) => Err(format!(
+            "jeer: cannot resolve {}: {error}\n",
+            Name::from(path)
+        )),
+    };
+    match named {
+        Ok((file, own)) => Verdict::Changed(Shown {
+            file,
+            diff: diff::unified(&own, change),
+        }),
+        Err(message) => Verdict::Failed(message),
     }
-    .and_then(|(file, own)| diff::unified(&given, &own, change).map(|diff| Shown { file, diff }))
-    .map_or_else(Verdict::Failed, Verdict::Changed)
 }
 
 pub fn each_once(verdicts: Vec<Verdict<Shown>>) -> Vec<Verdict<String>> {
@@ -111,7 +118,7 @@ mod tests {
         ];
         for (path, real, working, file, name) in cases {
             let change = Change {
-                source: b"a\n".to_vec(),
+                source: "a\n".to_owned(),
                 formatted: "b\n".to_owned(),
             };
 
@@ -144,7 +151,7 @@ mod tests {
         ];
         for (real, working, reason) in cases {
             let change = Change {
-                source: b"a\n".to_vec(),
+                source: "a\n".to_owned(),
                 formatted: "b\n".to_owned(),
             };
 

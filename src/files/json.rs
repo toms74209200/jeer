@@ -41,7 +41,7 @@ pub fn entry(input: &Input, judged: Judged) -> Entry {
     let (worst, result) = match judged {
         Judged::Unchanged => (Worst::Unchanged, "\"status\":\"unchanged\"".to_owned()),
         Judged::Changed(Change { source, formatted }) => {
-            let changes: Vec<String> = lines::edits(&source, formatted.as_bytes())
+            let changes: Vec<String> = lines::edits(source.as_bytes(), formatted.as_bytes())
                 .into_iter()
                 .map(|Edit { old, new }| {
                     format!(
@@ -109,7 +109,7 @@ mod tests {
             (Judged::Unchanged, r#""status":"unchanged""#, 0),
             (
                 Judged::Changed(Change {
-                    source: b"a\nx\nb".to_vec(),
+                    source: "a\nx\nb".to_owned(),
                     formatted: "a\n\n\nb\n".to_owned(),
                 }),
                 r#""status":"changed","changes":[{"start_line":2,"line_count":2,"formatted_start_line":2,"formatted_line_count":3}]"#,
@@ -117,7 +117,7 @@ mod tests {
             ),
             (
                 Judged::Changed(Change {
-                    source: b"x\nb\n".to_vec(),
+                    source: "x\nb\n".to_owned(),
                     formatted: "b\nc\n".to_owned(),
                 }),
                 r#""status":"changed","changes":[{"start_line":1,"line_count":1,"formatted_start_line":1,"formatted_line_count":0},{"start_line":3,"line_count":0,"formatted_start_line":2,"formatted_line_count":1}]"#,
@@ -187,7 +187,7 @@ mod tests {
         let changed = || {
             (
                 Judged::Changed(Change {
-                    source: Vec::new(),
+                    source: String::new(),
                     formatted: "a\n".to_owned(),
                 }),
                 r#"{"stdin":true,"status":"changed","changes":[{"start_line":1,"line_count":0,"formatted_start_line":1,"formatted_line_count":1}]}"#,

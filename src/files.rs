@@ -74,14 +74,15 @@ where
     R: FnOnce() -> Result<Vec<u8>, String>,
     F: FnOnce(Files, Mode) -> Response,
 {
-    let respond = |plan, read: Result<Vec<u8>, String>, report: fn(Vec<u8>, Outcome) -> Outcome| {
-        Response::from(read.map_or_else(
-            |error| Outcome::Internal(format!("jeer: {error}\n")),
-            |stdin| {
-                let outcome = cli::run(plan, &stdin);
-                report(stdin, outcome)
-            },
-        ))
+    let respond = |plan, read: Result<Vec<u8>, String>, report: fn(String, Outcome) -> Outcome| {
+        Response::from(match read.map(source::decoded) {
+            Err(error) => Outcome::Internal(format!("jeer: {error}\n")),
+            Ok(Err(rejection)) => Outcome::Rejected(format!("jeer: {rejection}\n")),
+            Ok(Ok(source)) => {
+                let outcome = cli::run(plan, source.as_ref());
+                report(source, outcome)
+            }
+        })
     };
     match plan {
         Plan::Stdin(plan, Mode::Format) => respond(plan, read_stdin(), |_, outcome| outcome),
@@ -90,13 +91,14 @@ where
         }
         Plan::Stdin(plan, Mode::Check(Report::Diff)) => respond(plan, read_stdin(), diff::stdin),
         Plan::Stdin(plan, Mode::Check(Report::Json)) => {
-            let judged = match read_stdin().map(|stdin| (cli::judge(plan, &stdin), stdin)) {
+            let judged = match read_stdin().map(source::decoded) {
                 Err(error) => Judged::Unread(error),
-                Ok((Judgement::Unchanged(_), _)) => Judged::Unchanged,
-                Ok((Judgement::Changed(formatted), source)) => {
-                    Judged::Changed(Change { source, formatted })
-                }
-                Ok((Judgement::Rejected(rejection), _)) => Judged::Rejected(rejection),
+                Ok(Err(rejection)) => Judged::Rejected(rejection),
+                Ok(Ok(source)) => match cli::judge(plan, source.as_ref()) {
+                    Judgement::Unchanged(_) => Judged::Unchanged,
+                    Judgement::Changed(formatted) => Judged::Changed(Change { source, formatted }),
+                    Judgement::Rejected(rejection) => Judged::Rejected(rejection),
+                },
             };
             json::document(vec![json::entry(&Input::Stdin, judged)])
         }
@@ -209,6 +211,46 @@ mod tests {
                     answer(
                         plan,
                         || read,
+                        |_, _| Response::from(Outcome::Internal("files were run".to_owned())),
+                    )
+                },
+            );
+
+            assert_eq!(
+                (
+                    response.stdout.as_str(),
+                    response.stderr.as_str(),
+                    response.code
+                ),
+                (stdout, stderr, code),
+                "{check:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_answer_with_stdin_that_is_not_utf8_then_returns_it_rejected_in_every_mode() {
+        let line = "jeer: 2:6: Encoding error! Spotless uses UTF-8 by default.\n";
+        let object = "{\"inputs\":[\n{\"stdin\":true,\"status\":\"rejected\",\"line\":2,\"column\":6,\"message\":\"Encoding error! Spotless uses UTF-8 by default.\"}\n]}\n";
+        let cases: [(&[&str], _); 4] = [
+            (&[], ("", line, 2)),
+            (&["--check"], ("", line, 2)),
+            (&["--diff"], ("", line, 2)),
+            (&["--check", "--format=json"], (object, "", 2)),
+        ];
+        for (check, (stdout, stderr, code)) in cases {
+            let args: Vec<OsString> = ["--stdin", "--profile", "gjf"]
+                .iter()
+                .chain(check)
+                .map(OsString::from)
+                .collect();
+
+            let response = plan(&args).map_or_else(
+                |usage| Response::from(Outcome::from(usage)),
+                |plan| {
+                    answer(
+                        plan,
+                        || Ok(b"class A {\n  // \xff\n}\n".to_vec()),
                         |_, _| Response::from(Outcome::Internal("files were run".to_owned())),
                     )
                 },

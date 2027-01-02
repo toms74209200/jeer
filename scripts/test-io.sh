@@ -319,6 +319,23 @@ latin_case diff "$latin_diff" "$latin_error" --diff
 left=$formatted
 latin_case formatting '' "$latin_error"
 
+latin_stdin_case() {
+	name=$1 listed=$2 reported=$3
+	shift 3
+	"$bin" --stdin "$@" --profile gjf <"$out/latin/A.java" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 2 ] || [ "$(cat "$out/stdout")" != "$listed" ] || [ "$(cat "$out/stderr")" != "$reported" ]; then
+		echo "FAIL $name of stdin that is not UTF-8: exit $status, stdout $(head -c 300 "$out/stdout"), stderr $(head -c 200 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+}
+latin_stdin_error=${latin_error/.\/A.java:/}
+latin_stdin_json=${latin_json/'"path":"./A.java"'/'"stdin":true'}
+latin_stdin_case formatting '' "$latin_stdin_error"
+latin_stdin_case check '' "$latin_stdin_error" --check
+latin_stdin_case diff '' "$latin_stdin_error" --diff
+latin_stdin_case "check as JSON" "$(printf '{"inputs":[\n%s\n]}' "$latin_stdin_json")" '' --check --format=json
+
 diff_case() {
 	name=$1 source=$2
 	shift 2
